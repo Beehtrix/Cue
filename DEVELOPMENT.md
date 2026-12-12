@@ -50,6 +50,10 @@ Debug builds run the sidecar from `ml-sidecar\.venv`; a `cue-sidecar\cue-sidecar
 ### Cursor companion
 A small guide rests beside your cursor. During a walkthrough it flies to the control, draws its border when the control is large and hovers over it when it is small, with the instruction in a bubble next to it. Turn it off in Settings (or from the tray). It never takes focus or clicks, and screen capture does not see it.
 
+Outside a walkthrough the guide is a comet (head, three tails, soft glow) in its own small click-through window. Rust moves that window with the cursor and sends the cursor position; the page (`src/companion/`) does the smoothing and drawing. Settings, under **Cursor look**: color (pink, green, blue, yellow), size (8 to 22), updates per second (30 or 60) and smoothing in ms (defaults: green, 13, 30 Hz, 35 ms), saved in `settings.json` as `companion_look` and applied live. The comet shows a state: ripples while Cue is listening, a spinner while an answer is being written. Cue has no spoken output, so the "speaking" state exists in the page but is never used.
+
+It animates only while it moves or shows a state, and the page stops redrawing once the tail has settled, so it costs about nothing when the mouse is still. Moving the mouse costs more than a bare orb, since Windows has to recomposite a transparent window on every move; fewer updates and more smoothing lower that cost.
+
 ### Walkthroughs
 Type `walk me through saving a file` (or `show me how to ...`, `guide me through ...`) in Quick Type while the app you need help with is in front, or press **Walk me through it** under any answer. Cue asks your model for up to 10 click and hotkey steps, then draws the ring step by step like any other tutorial. If a control cannot be found the pill offers **Re-plan**. The model is sent the app's name and the labels of its buttons and menus, never window titles, tab or file names, text fields or screenshots; for web browsers only the app name is sent. `verify\run-m11-checks.ps1` exercises the whole flow against a fake model server.
 

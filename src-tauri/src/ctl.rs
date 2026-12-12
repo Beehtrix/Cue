@@ -86,6 +86,9 @@ fn sync(app: &AppHandle, old: &HudState, new: &HudState) {
     if old.mode != new.mode {
         windows::sync_canvas(app);
     }
+    if (&old.companion_look, old.companion_state()) != (&new.companion_look, new.companion_state()) {
+        let _ = app.emit("companion-style", crate::companion::style_of(new));
+    }
     let _ = app.emit_to("hud", "hud-state", new);
 }
 

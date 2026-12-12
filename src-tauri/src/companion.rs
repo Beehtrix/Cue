@@ -67,7 +67,11 @@ pub fn start(app: &AppHandle) {
         loop {
             let st = app.state::<AppState>();
             let on = st.companion.load(Ordering::Relaxed);
-            let tutor = st.hud.lock().unwrap().mode == Mode::Tutor;
+            let (tutor, hz) = {
+                let h = st.hud.lock().unwrap();
+                (h.mode == Mode::Tutor, h.companion_look.hz.max(1))
+            };
+            let poll = Duration::from_millis(1000 / hz as u64);
             let want_window = on && !tutor;
             if want_window != shown {
                 shown = want_window;
@@ -126,7 +130,7 @@ pub fn start(app: &AppHandle) {
                     }
                 }
             }
-            std::thread::sleep(POLL);
+            std::thread::sleep(if shown { poll } else { POLL });
         }
     });
 }
@@ -136,6 +140,42 @@ pub fn resend_pos(app: &AppHandle) {
     if let Some(p) = *LAST_POS.lock().unwrap() {
         let _ = app.emit("companion-pos", p);
     }
+}
+
+/// Payload of `companion-style`: how the comet looks and moves, and which state it shows.
+#[derive(Clone, serde::Serialize)]
+pub struct Style {
+    #[serde(flatten)]
+    pub look: crate::settings::CompanionLook,
+    pub state: &'static str,
+}
+
+pub fn style_of(hud: &crate::hud::HudState) -> Style {
+    Style { look: hud.companion_look.clone(), state: hud.companion_state() }
+}
+
+/// The comet page finished loading: tell it the look and state (they are not part of any position event).
+pub fn resend_style(app: &AppHandle) {
+    let style = style_of(&app.state::<AppState>().hud.lock().unwrap());
+    let _ = app.emit("companion-style", style);
+}
+
+/// Change how the comet looks or moves: clamp, remember in settings.json, apply live.
+pub fn set_look(app: &AppHandle, look: crate::settings::CompanionLook) {
+    let look = look.clamped();
+    let st = app.state::<AppState>();
+    if st.hud.lock().unwrap().companion_look == look {
+        return;
+    }
+    if let Err(e) = crate::settings::Settings::save_key(&st.config_dir, "companion_look", serde_json::to_value(&look).unwrap_or_default()) {
+        #[cfg(debug_assertions)]
+        eprintln!("[cue] could not save the companion look: {e}");
+        let _ = e;
+    }
+    crate::ctl::mutate(app, |s| {
+        s.companion_look = look;
+        true
+    });
 }
 
 /// A canvas finished loading: tell it where the cursor is right now.

@@ -60,6 +60,8 @@ export function createCueCursor(opts: CueOptions = {}) {
   let seen = false;
   let frame = 0;
   let last = 0;
+  let tau = 35; // smoothing time constant, ms
+  let gap = 0; // min ms between redraws (0 = every frame)
 
   /** Keep `p` within `max` px of `c`: on a fast move the smoothing would otherwise carry a tail out of the small window. */
   function within(p: Pt, c: Pt, max: number) {
@@ -81,7 +83,11 @@ export function createCueCursor(opts: CueOptions = {}) {
   }
 
   function tick(now: number) {
-    const k = 1 - Math.exp(-Math.min(100, now - (last || now)) / 70); // smooth at any frame rate
+    if (last && now - last < gap) {
+      frame = requestAnimationFrame(tick); // too soon for the redraw cap: skip this frame, no paint
+      return;
+    }
+    const k = 1 - Math.exp(-Math.min(100, now - (last || now)) / tau); // time-based: the same feel at any redraw rate
     last = now;
     const t = pinned ?? target;
     const reach = Math.max(10, innerWidth / 2 - (o.size * 0.95 + 14)); // leave room for the glow's own radius at the window edge
@@ -123,6 +129,11 @@ export function createCueCursor(opts: CueOptions = {}) {
     setState(s: CueState) {
       el.dataset.state = s; // idle | listening | thinking | speaking
       if (s === "idle" && !frame) el.toggleAttribute("data-still", true);
+    },
+    /** Redraw cap (Hz) and smoothing time constant (ms). */
+    configure({ hz, tau: ms }: { hz: number; tau: number }) {
+      if (hz > 0) gap = 1000 / hz - 4; // frames land every ~16.7 ms: leave slack so 30 Hz is not 20
+      if (ms > 0) tau = ms;
     },
     /** Feed the system cursor and this window's top-left, both in physical px of the virtual desktop. */
     track(cursor: Pt, windowOrigin: Pt) {

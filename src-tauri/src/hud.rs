@@ -1,5 +1,6 @@
 //! HUD state machine. Pure data + transitions (no Tauri/Win32) so it is unit-testable.
 //! Rust owns this state; the webview only renders it.
+use crate::settings::CompanionLook;
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -118,6 +119,8 @@ pub struct HudState {
     pub tutor: Option<TutorView>,
     /// Cursor companion on (a setting; shown as a switch in the settings panel).
     pub companion: bool,
+    /// How the comet looks and moves (settings panel, "Cursor look").
+    pub companion_look: CompanionLook,
     #[serde(skip)]
     return_to: Phase,
     #[serde(skip)]
@@ -142,6 +145,7 @@ impl Default for HudState {
             toast: None,
             tutor: None,
             companion: true,
+            companion_look: CompanionLook::default(),
             return_to: Phase::Pill,
             listen: Listen::Off,
             answer_id: 0,
@@ -273,6 +277,17 @@ impl HudState {
     }
 
     /// What opening the card should ask: the newest finished line from the other side, unless already asked.
+    /// What the comet shows: an answer being written beats live capture. Cue has no spoken output, so `speaking` is never used.
+    pub fn companion_state(&self) -> &'static str {
+        if self.content.pending {
+            "thinking"
+        } else if self.listen == Listen::On {
+            "listening"
+        } else {
+            "idle"
+        }
+    }
+
     pub fn pending_question(&self) -> Option<String> {
         let l = self.lines.iter().rev().find(|l| l.who == Who::Remote && l.is_final)?;
         (self.last_asked.as_deref() != Some(l.text.as_str())).then(|| l.text.clone())
@@ -376,6 +391,20 @@ mod tests {
         }
         assert_eq!(s.lines.len(), MAX_LINES);
         assert_eq!(s.lines.last().unwrap().text, "line 19");
+    }
+
+    #[test]
+    fn companion_state_follows_answer_and_listening_with_the_answer_first() {
+        let mut s = HudState::default();
+        assert_eq!(s.companion_state(), "idle");
+        s.apply_audio("loading", None);
+        assert_eq!(s.companion_state(), "idle", "still loading the speech model");
+        s.apply_audio("listening", None);
+        assert_eq!(s.companion_state(), "listening");
+        s.begin_answer("Why?");
+        assert_eq!(s.companion_state(), "thinking", "a pending answer beats listening");
+        s.apply_audio("stopped", None);
+        assert_eq!(s.companion_state(), "thinking");
     }
 
     #[test]

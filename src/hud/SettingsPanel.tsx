@@ -8,7 +8,10 @@ type Msg = { ok: boolean; text: string } | null;
 const field =
   "w-full rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-[13px] text-white outline-none placeholder:text-white/35 focus:border-indigo-300/60 disabled:opacity-50";
 const SWATCHES: Record<string, string> = { pink: "#ff6ec7", green: "#5cff9d", blue: "#4dc9ff", yellow: "#ffe45c" };
-const DEFAULT_LOOK: CompanionLook = { color: "green", size: 13, hz: 30, tau: 35 };
+const MOTIONS = [
+  { label: "Smooth", hz: 60 },
+  { label: "Balanced", hz: 30 },
+];
 const button =
   "rounded-lg bg-white/10 px-3 py-1.5 text-[12px] font-medium text-white/90 hover:bg-white/20 disabled:opacity-40";
 
@@ -26,7 +29,6 @@ export function SettingsPanel({ companion, look }: { companion: boolean; look: C
   const keyBox = useRef<HTMLInputElement>(null);
   // The look being edited. The sliders must follow the finger at once; Rust gets the value after a short pause.
   const [draft, setDraft] = useState(look);
-  const [lookOpen, setLookOpen] = useState(false);
   const timer = useRef<number>(0);
   const change = (patch: Partial<CompanionLook>) => {
     const next = { ...draft, ...patch };
@@ -164,17 +166,10 @@ export function SettingsPanel({ companion, look }: { companion: boolean; look: C
         </button>
       </div>
 
-      <button
-        type="button"
-        className="self-start text-[12px] text-white/45 hover:text-white/80"
-        onClick={() => setLookOpen((o) => !o)}
-      >
-        {lookOpen ? "▾" : "▸"} Cursor look
-      </button>
-      {lookOpen && (
+      {companion && (
         <div className="flex flex-col gap-2.5 text-[12px] text-white/60" aria-label="Cursor look">
           <div className="flex items-center gap-2">
-            <span className="w-16">Color</span>
+            <span className="w-14">Color</span>
             {Object.entries(SWATCHES).map(([name, hex]) => (
               <button
                 key={name}
@@ -190,35 +185,29 @@ export function SettingsPanel({ companion, look }: { companion: boolean; look: C
             ))}
           </div>
           <label className="flex items-center gap-2">
-            <span className="w-16">Size</span>
+            <span className="w-14">Size</span>
             <input aria-label="Size" type="range" min={8} max={22} step={1} tabIndex={-1} className="flex-1" value={draft.size} onChange={(e) => change({ size: Number(e.target.value) })} />
-            <span className="w-10 text-right tabular-nums">{draft.size}</span>
+            <span className="w-6 text-right tabular-nums">{draft.size}</span>
           </label>
           <div className="flex items-center gap-2">
-            <span className="w-16">Updates</span>
-            {[30, 60].map((hz) => (
+            <span className="w-14">Motion</span>
+            {MOTIONS.map((m) => (
               <button
-                key={hz}
+                key={m.label}
                 type="button"
                 tabIndex={-1}
-                aria-pressed={draft.hz === hz}
+                aria-pressed={(draft.hz >= 60) === (m.hz >= 60)}
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => change({ hz })}
-                className={`rounded-lg px-2.5 py-1 ${draft.hz === hz ? "bg-indigo-400 text-white" : "bg-white/10 text-white/80 hover:bg-white/20"}`}
+                onClick={() => change({ hz: m.hz })}
+                className={`rounded-lg px-2.5 py-1 ${(draft.hz >= 60) === (m.hz >= 60) ? "bg-indigo-400 text-white" : "bg-white/10 text-white/80 hover:bg-white/20"}`}
               >
-                {hz} Hz
+                {m.label}
               </button>
             ))}
           </div>
-          <label className="flex items-center gap-2">
-            <span className="w-16">Smoothing</span>
-            <input aria-label="Smoothing" type="range" min={20} max={150} step={5} tabIndex={-1} className="flex-1" value={draft.tau} onChange={(e) => change({ tau: Number(e.target.value) })} />
-            <span className="w-10 text-right tabular-nums">{draft.tau} ms</span>
-          </label>
-          <p className="m-0 text-[11px] leading-snug text-white/40">Fewer updates and more smoothing use less CPU while you move the mouse. Lower smoothing follows the cursor more tightly.</p>
-          <button type="button" className="self-start text-[11px] text-white/45 hover:text-white/80" onClick={() => change(DEFAULT_LOOK)}>
-            Reset to defaults
-          </button>
+          <p className="m-0 text-[11px] leading-snug text-white/40">
+            {draft.hz >= 60 ? "Smooth follows the cursor most closely but uses more CPU while you move the mouse." : "Balanced is smooth enough for most people and lighter on the CPU."}
+          </p>
         </div>
       )}
 

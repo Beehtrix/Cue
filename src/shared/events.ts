@@ -61,3 +61,19 @@ export interface LlmView {
   needsKey: boolean;
   presets: PresetView[];
 }
+
+/** Local Ollama models for the settings dropdown (Rust `ollama_models`). */
+export interface OllamaModel {
+  name: string;
+  sizeBytes: number;
+  fit: "ok" | "tight" | "toobig";
+}
+
+export interface OllamaView {
+  local: boolean;
+  running: boolean;
+  models: OllamaModel[];
+  ramGb: number;
+  cores: number;
+  suggestions: { name: string; sizeGb: number }[];
+}

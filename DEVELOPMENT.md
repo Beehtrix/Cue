@@ -50,6 +50,9 @@ Debug builds run the sidecar from `ml-sidecar\.venv`; a `cue-sidecar\cue-sidecar
 ### Cursor companion
 A small guide rests beside your cursor. During a walkthrough it flies to the control, draws its border when the control is large and hovers over it when it is small, with the instruction in a bubble next to it. Turn it off in Settings (or from the tray). It never takes focus or clicks, and screen capture does not see it.
 
+### Local models (Ollama)
+With the Ollama provider (or a custom address on this computer), Settings > Advanced shows the model as a dropdown of the models you have downloaded (read from your local Ollama, `/api/tags`). A model that is probably too big for your memory gets a warning. If you have none, Cue suggests a few small ones based on your memory and CPU cores (read locally, never sent anywhere) with a button that copies the `ollama pull` command. Cue never downloads models itself.
+
 ### Walkthroughs
 Type `walk me through saving a file` (or `show me how to ...`, `guide me through ...`) in Quick Type while the app you need help with is in front, or press **Walk me through it** under any answer. Cue asks your model for up to 10 click and hotkey steps, then draws the ring step by step like any other tutorial. If a control cannot be found the pill offers **Re-plan**. The model is sent the app's name and the labels of its buttons and menus, never window titles, tab or file names, text fields or screenshots; for web browsers only the app name is sent. `verify\run-m11-checks.ps1` exercises the whole flow against a fake model server.
 

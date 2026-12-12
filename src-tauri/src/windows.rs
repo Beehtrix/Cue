@@ -214,9 +214,9 @@ pub fn sync_canvas(app: &AppHandle) {
 
 // ---- companion (the small guide beside the cursor, outside tutorials) --------------------------------------------
 
-/// Logical size of the companion window. It is a tiny window Rust moves with the cursor: moving it costs no repaint, unlike
+/// Logical size of the companion window: big enough for the comet and its tail. Rust moves it with the cursor (moving a window costs no repaint), unlike
 /// a full-screen overlay (which cost about half a core while the mouse moved).
-pub const COMPANION_SIZE: f64 = 32.0;
+pub const COMPANION_SIZE: f64 = 200.0;
 const COMPANION: &str = "companion";
 
 pub fn companion_raw(app: &AppHandle) -> Option<isize> {

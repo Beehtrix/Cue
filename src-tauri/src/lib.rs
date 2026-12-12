@@ -227,6 +227,7 @@ async fn llm_test(app: AppHandle) -> Result<String, String> {
 fn canvas_ready(app: AppHandle) {
     runner::resend_marker(&app);
     companion::resend_cursor(&app);
+    companion::resend_pos(&app);
 }
 
 /// Settings folder. Debug builds can point `CUE_CONFIG_DIR` at a throwaway folder (used by the live checks).

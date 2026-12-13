@@ -127,12 +127,17 @@ export function SettingsPanel({ companion, look }: { companion: boolean; look: C
   // The look being edited. The sliders must follow the finger at once; Rust gets the value after a short pause.
   const [draft, setDraft] = useState(look);
   const timer = useRef<number>(0);
+  const [lookErr, setLookErr] = useState(""); // a failed save of the cursor look, kept apart from provider messages
   const pending = useRef<CompanionLook | null>(null); // the latest look not yet sent to Rust
   const flush = () => {
     window.clearTimeout(timer.current);
     const next = pending.current;
     pending.current = null;
-    if (next) invoke("companion_look_set", { ...next }).catch((e) => setMsg({ ok: false, text: String(e) }));
+    if (next)
+      invoke("companion_look_set", { ...next }).then(
+        () => setLookErr(""),
+        (e) => setLookErr(String(e)),
+      );
   };
   const change = (patch: Partial<CompanionLook>) => {
     const next = { ...draft, ...patch };
@@ -390,6 +395,7 @@ export function SettingsPanel({ companion, look }: { companion: boolean; look: C
             Remove key
           </button>
         )}
+        {lookErr && <span className="text-[12px] text-amber-300">{lookErr}</span>}
         {msg && <span className={`text-[12px] ${msg.ok ? "text-emerald-300" : "text-amber-300"}`}>{msg.text}</span>}
       </div>
 

@@ -124,12 +124,6 @@ try {
   Click-Element $stopBtn
   Check 'clicking the dot again stops listening' (Wait-Log $log 'audio stopped' 15)
 
-  $chip = Wait-Element $c.Id 'Switch to Tutor' 5
-  Click-Element $chip
-  Check 'clicking the mode chip switches to Tutor' (Wait-Element $c.Id 'Switch to Copilot' 5)
-  Click-Element (Wait-Element $c.Id 'Switch to Copilot' 5)
-  Check 'and back to Copilot' (Wait-Element $c.Id 'Switch to Tutor' 5)
-
   Click-Element (Wait-Element $c.Id 'Show answer' 5)
   $hide = Wait-Element $c.Id 'Hide answer' 5
   Check 'the expand button opens the card' $hide

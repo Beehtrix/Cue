@@ -23,7 +23,7 @@ pnpm install
 pnpm tauri dev
 ```
 
-A pill appears at the top of the screen. Hover it to see its buttons: start listening, ask a question, show the answer, switch between **Copilot** and **Tutor**, and open **Settings**. `Ctrl+Space` hides or shows it.
+A pill appears at the top of the screen. Hover it to see its buttons: start listening, ask a question, show the answer, and open **Settings**. `Ctrl+Space` hides or shows it.
 
 **Pick an AI.** Open Settings, choose a provider and paste your API key. Google Gemini (has a free tier), OpenAI, OpenRouter and Groq are built in. For a fully local setup choose **Ollama (Local)**: it needs no key and nothing leaves your machine, though small local models give weaker answers.
 

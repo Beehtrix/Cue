@@ -12,7 +12,6 @@ pub enum Action {
     AnswerToggle,
     QuickType,
     HudToggle,
-    ModeToggle,
     ScrollUp,
     ScrollDown,
     CopyCode,
@@ -22,7 +21,7 @@ pub enum Action {
     TutorStop,
 }
 
-const ALWAYS_ON: [Action; 5] = [Action::AnswerToggle, Action::QuickType, Action::HudToggle, Action::ModeToggle, Action::ListenToggle];
+const ALWAYS_ON: [Action; 4] = [Action::AnswerToggle, Action::QuickType, Action::HudToggle, Action::ListenToggle];
 
 pub struct Keymap {
     entries: Vec<(Action, Shortcut, String)>,
@@ -37,7 +36,6 @@ impl Keymap {
             (Action::AnswerToggle, &h.answer_toggle),
             (Action::QuickType, &h.quick_type),
             (Action::HudToggle, &h.hud_toggle),
-            (Action::ModeToggle, &h.mode_toggle),
             (Action::ScrollUp, &h.scroll_up),
             (Action::ScrollDown, &h.scroll_down),
             (Action::CopyCode, &h.copy_code),
@@ -171,7 +169,7 @@ mod tests {
         let (km, warnings) = Keymap::from_settings(&h);
         assert!(warnings.is_empty());
         assert!(km.entry(Action::ListenToggle).is_some());
-        assert!(km.entry(Action::ModeToggle).is_none());
+        assert!(km.entry(Action::QuickType).is_none());
     }
 
     #[test]

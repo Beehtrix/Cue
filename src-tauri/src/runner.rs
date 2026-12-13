@@ -2,7 +2,7 @@
 //! step, advances the session and tells the canvas and HUD. Hooks never block or swallow input (see win32/hooks.rs).
 use crate::ctl::{self, AppState};
 use crate::hotkeys::Keymap;
-use crate::hud::{Mode, TutorView};
+use crate::hud::TutorView;
 use crate::tutor::{parse_chord, resolve_rect, ClickTracker, Edge, Expect, Lookup, Rect, Session, Step, Target, WindowMatch};
 use crate::tutorials;
 use crate::win32::hooks::{self, Hooks, InputEvent};
@@ -386,11 +386,6 @@ fn start_loaded(app: &AppHandle, loaded: Result<crate::tutor::Tutorial, String>,
     {
         let mut g = st.tutor.lock().unwrap();
         let mut a = Active { session: Session::new(tutorial), hooks, tracker: ClickTracker::default(), waiting: false, last: None, hwnd: None, status: None, lookup: Lookup::default(), question, auto_replanned };
-        ctl::mutate(app, |s| {
-            let changed = s.mode != Mode::Tutor;
-            s.mode = Mode::Tutor;
-            changed
-        });
         begin_step(app, &mut a);
         *g = Some(a);
     }

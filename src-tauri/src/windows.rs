@@ -198,9 +198,9 @@ pub async fn show_canvas(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// The canvases exist while a tutorial is running (Tutor mode), and not otherwise.
+/// The canvases exist while a tutorial is running, and not otherwise.
 pub fn sync_canvas(app: &AppHandle) {
-    let want = app.state::<AppState>().hud.lock().unwrap().mode == crate::hud::Mode::Tutor;
+    let want = app.state::<AppState>().hud.lock().unwrap().tutor.is_some();
     let a = app.clone();
     // never build/destroy windows from the main thread (deadlock on Windows)
     tauri::async_runtime::spawn(async move {

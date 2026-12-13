@@ -5,7 +5,6 @@
 //! - During a tutorial (Tutor mode) the full-screen canvas owns the guide: it flies to the target and traces or hovers
 //!   (`src/canvas/`). The canvas is click-through and never sees the mouse, so this thread sends it the cursor position.
 use crate::ctl::AppState;
-use crate::hud::Mode;
 use crate::windows;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -69,7 +68,7 @@ pub fn start(app: &AppHandle) {
             let on = st.companion.load(Ordering::Relaxed);
             let (tutor, hz) = {
                 let h = st.hud.lock().unwrap();
-                (h.mode == Mode::Tutor, h.companion_look.hz.max(1))
+                (h.tutor.is_some(), h.companion_look.hz.max(1))
             };
             let poll = Duration::from_millis(1000 / hz as u64);
             let want_window = on && !tutor;

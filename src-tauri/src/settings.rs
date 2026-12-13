@@ -9,7 +9,6 @@ pub struct Hotkeys {
     pub quick_type: String,
     /// Show or hide the whole HUD. Claimed even while the HUD is hidden, so it can always bring it back.
     pub hud_toggle: String,
-    pub mode_toggle: String,
     pub scroll_up: String,
     pub scroll_down: String,
     pub copy_code: String,
@@ -28,7 +27,6 @@ impl Default for Hotkeys {
             // everything else is a button on the HUD; type a chord here to bind one (empty = unbound)
             answer_toggle: String::new(),
             quick_type: String::new(),
-            mode_toggle: String::new(),
             scroll_up: String::new(),
             scroll_down: String::new(),
             copy_code: String::new(),
@@ -280,8 +278,15 @@ mod tests {
     fn only_one_hotkey_is_bound_by_default() {
         let h = Hotkeys::default();
         assert_eq!(h.hud_toggle, "Ctrl+Space");
-        let bound = [&h.answer_toggle, &h.quick_type, &h.mode_toggle, &h.scroll_up, &h.scroll_down, &h.copy_code, &h.listen_toggle, &h.tutor_next, &h.tutor_back, &h.tutor_stop];
+        let bound = [&h.answer_toggle, &h.quick_type, &h.scroll_up, &h.scroll_down, &h.copy_code, &h.listen_toggle, &h.tutor_next, &h.tutor_back, &h.tutor_stop];
         assert!(bound.iter().all(|c| c.is_empty()));
+    }
+
+    #[test]
+    fn a_settings_file_from_before_the_mode_switch_was_removed_still_loads() {
+        let (s, warning) = Settings::parse(r#"{"hotkeys":{"mode_toggle":"Ctrl+Shift+T","listen_toggle":"Ctrl+Alt+L"}}"#);
+        assert!(warning.is_none(), "{warning:?}");
+        assert_eq!(s.hotkeys.listen_toggle, "Ctrl+Alt+L");
     }
 
     #[test]

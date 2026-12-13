@@ -10,7 +10,7 @@ pnpm install
 pnpm tauri dev      # first build takes a few minutes; later ones ~15 s
 ```
 
-The HUD appears top-center as a small pill. Everything is a button on it (quiet until you hover): the dot starts/stops listening, the speech-bubble asks a question, the chevron shows the answer, the **Copilot/Tutor** chip switches mode, and the sliders icon opens **Settings**. The card has Copy, Hide and the same buttons, scrolls with the mouse wheel, and during a tutorial the pill shows Back / Skip / Stop. Clicking the HUD never takes focus from the app you are using (only Quick Type and Settings take the keyboard, and give it back). The tray icon can show/hide the HUD, switch mode, start/stop listening, open Settings, start/stop a tutorial and quit. If port 1420 is busy, stop the old Vite/Node process.
+The HUD appears top-center as a small pill. Everything is a button on it (quiet until you hover): the dot starts/stops listening, the speech-bubble asks a question, the chevron shows the answer, and the sliders icon opens **Settings**. The card has Copy, Hide and the same buttons, scrolls with the mouse wheel, and during a tutorial the pill shows Back / Skip / Stop. Clicking the HUD never takes focus from the app you are using (only Quick Type and Settings take the keyboard, and give it back). The tray icon can show/hide the HUD, start/stop listening, open Settings, start/stop a tutorial and quit. If port 1420 is busy, stop the old Vite/Node process.
 
 One shortcut, because you should not have to remember more:
 
@@ -18,7 +18,7 @@ One shortcut, because you should not have to remember more:
 |---|---|
 | `Ctrl+Space` | Hide or show the HUD (works while it is hidden; empty `hud_toggle` in settings.json unbinds it) |
 
-Anything else can be bound in `%APPDATA%\dev.cue.app\settings.json` (created on first run) by giving it a chord; an empty string means unbound: `answer_toggle` (open the card), `quick_type`, `mode_toggle`, `listen_toggle`, `scroll_up`, `scroll_down`, `copy_code`, `tutor_next`, `tutor_back`, `tutor_stop`. A hotkey another app already owns is reported (amber `!` on the pill) instead of crashing.
+Anything else can be bound in `%APPDATA%\dev.cue.app\settings.json` (created on first run) by giving it a chord; an empty string means unbound: `answer_toggle` (open the card), `quick_type`, `listen_toggle`, `scroll_up`, `scroll_down`, `copy_code`, `tutor_next`, `tutor_back`, `tutor_stop`. A hotkey another app already owns is reported (amber `!` on the pill) instead of crashing.
 
 ## Tutorials
 Start one from the tray (**Start tutorial: ...**). Cue draws a ring on the target, watches your real clicks and hotkeys, and advances only when you do the right thing (a click needs button down *and* up inside the ring, over the right window). Input is never blocked or recorded: the mouse hook runs for the session, the keyboard hook only during hotkey steps and only matches the expected chord. The pill shows `step/total` and the instruction.

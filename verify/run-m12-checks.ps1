@@ -132,6 +132,13 @@ try {
     [Dev]::Save((Join-Path $OutDir 'trace-done.png'))
   } else { Check 'File rect found in the log' $false }
   Check 'during a tutorial the canvas owns the guide (companion window hidden)' ([Dev]::Windows($c.Id, 'Cue Canvas') -ge 1 -and [Dev]::Windows($c.Id, 'Cue Companion') -eq 0) ("canvas=" + [Dev]::Windows($c.Id, 'Cue Canvas') + " companion=" + [Dev]::Windows($c.Id, 'Cue Companion'))
+  # 5) finishing the tutorial must bring the comet back (there is no mode to switch back by hand)
+  if ($m.Success) {
+    [Dev]::Click([int]$m.Groups[1].Value + 100, [int]$m.Groups[2].Value + 200)   # inside step 2's rect (File sits at the top-left of the window)
+    $back = $false; $end = (Get-Date).AddSeconds(10)
+    while ((Get-Date) -lt $end -and -not $back) { Start-Sleep -Milliseconds 300; $back = ([Dev]::Windows($c.Id, 'Cue Canvas') -eq 0 -and [Dev]::Windows($c.Id, 'Cue Companion') -eq 1) }
+    Check 'after the tutorial ends the canvas is gone and the comet window is back' $back ("canvas=" + [Dev]::Windows($c.Id, 'Cue Canvas') + " companion=" + [Dev]::Windows($c.Id, 'Cue Companion'))
+  }
   Write-Host "Screenshots in $OutDir : rest.png hover.png trace-midway.png trace-done.png"
 } finally {
   Get-Process cue -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Kill() } catch {} }

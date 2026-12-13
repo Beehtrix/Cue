@@ -146,9 +146,19 @@ export function createCueCursor(opts: CueOptions = {}) {
       }
       wake();
     },
-    /** Fly to a spot (world css px) and label it. Not used by the app yet: the tutorial canvas has its own guide. */
+    /** The window's top-left (physical px), for a page that calls `moveTo` without ever calling `track` (the walkthrough canvas). */
+    setOrigin(windowOrigin: Pt) {
+      origin = { x: windowOrigin.x / devicePixelRatio, y: windowOrigin.y / devicePixelRatio };
+    },
+    /** Fly to a spot (world css px) and label it; the walkthrough canvas calls this every frame for the guide. */
     moveTo(x: number, y: number, text = "") {
       pinned = { x, y };
+      if (!seen) {
+        seen = true;
+        Object.assign(pos, pinned);
+        trail.forEach((p) => Object.assign(p, pinned));
+        el.style.visibility = "visible";
+      }
       label.textContent = text;
       label.classList.toggle("on", !!text);
       wake();

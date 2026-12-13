@@ -1,19 +1,22 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { COLORS, createCueCursor, type CueState } from "../companion/cue-cursor";
 import { bubbleSpot, clamp, cornerRadius, easeInOutCubic, isSmall, perimeterPoint, type Box } from "./geometry";
 
 // All values crossing the Rust/JS boundary are PHYSICAL pixels in virtual-desktop space.
 // css = (physical - monitorOrigin) / devicePixelRatio
 // The canvas is click-through, so it never sees the mouse: Rust sends the cursor (`companion-cursor`) and the tutorial
-// target (`render-target`). The guide rests beside the cursor, flies to a target, traces a large control's border or
-// hovers over a small one, and flies back to the cursor when the step is cleared.
+// target (`render-target`). The guide is the same comet as everywhere else (`../companion/cue-cursor`): it rests beside
+// the cursor, flies to a target, traces a large control's border or hovers over a small one, and returns to the cursor
+// when the step is cleared. This file decides where it goes; the comet smooths and draws itself.
 const q = new URLSearchParams(location.search);
 const originX = Number(q.get("ox") ?? 0);
 const originY = Number(q.get("oy") ?? 0);
 const $ = <T extends Element>(id: string) => document.getElementById(id) as unknown as T;
 const outline = $<SVGRectElement>("outline");
 const halo = $<SVGRectElement>("halo");
-const guideEl = $<SVGGElement>("guide");
+const cue = createCueCursor();
+cue.setOrigin({ x: originX, y: originY });
 const bubble = $<HTMLDivElement>("bubble");
 
 interface Marker {
@@ -34,7 +37,7 @@ interface Pt {
 const FLY_MS = 420;
 const TRACE_MS = 700;
 const REST_OFFSET = 18; // css px right/below the real cursor, so the guide never covers what is being clicked
-const GUIDE = "#39ff14"; // neon green
+let GUIDE: string = COLORS.green; // follows the comet color chosen in Settings
 const DONE = "#ffffff"; // a step verified: a white flash, so it differs from the green guide
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const dpr = () => window.devicePixelRatio;
@@ -45,11 +48,9 @@ let mode: Mode = "rest";
 let marker: Marker | null = null;
 let from: Pt = { x: 0, y: 0 };
 let t0 = 0;
-let last = 0;
 let raf = 0;
 let flashUntil = 0;
 
-const toCss = (p: Pt): Pt => ({ x: (p.x - originX) / dpr(), y: (p.y - originY) / dpr() });
 const boxCss = (m: Marker): Box => ({ x: (m.x - originX) / dpr(), y: (m.y - originY) / dpr(), w: m.w / dpr(), h: m.h / dpr() });
 const onScreen = (p: Pt) => p.x >= -20 && p.y >= -20 && p.x <= window.innerWidth + 20 && p.y <= window.innerHeight + 20;
 const small = (m: Marker) => isSmall(m.w / dpr(), m.h / dpr());
@@ -104,12 +105,27 @@ function drawHoverGlow(color: string, pulse: number) {
   el.style.display = "";
 }
 
-function drawGuide(p: Pt | null, bob = 0) {
-  if (!p) return void (guideEl.style.display = "none");
-  const c = toCss(p);
-  if (!onScreen(c)) return void (guideEl.style.display = "none");
-  guideEl.setAttribute("transform", `translate(${c.x} ${c.y + bob})`);
-  guideEl.style.display = "";
+let pinned = false;
+let lastSpot = "";
+/** Put the comet at `p` (physical px, virtual desktop); it is drawn in world css px. Only a changed spot is sent: the comet
+ *  stops redrawing (and its breathing pauses) once it has settled, and resending the same spot every frame would keep it awake. */
+function drawGuide(p: Pt, bob = 0) {
+  const x = p.x / dpr();
+  const y = p.y / dpr() + bob;
+  const spot = `${x.toFixed(2)},${y.toFixed(2)}`;
+  if (pinned && spot === lastSpot) return;
+  pinned = true;
+  lastSpot = spot;
+  cue.moveTo(x, y);
+}
+/** No step: the comet goes back to following the cursor by itself. */
+function releaseGuide() {
+  guide = null;
+  if (pinned) {
+    pinned = false;
+    lastSpot = "";
+    cue.release();
+  }
 }
 
 function drawBubble(show: boolean) {
@@ -127,19 +143,14 @@ function drawBubble(show: boolean) {
 
 /** One animation frame. Returns true while something still moves. */
 function frame(now: number): boolean {
-  const dt = Math.min(0.05, (now - (last || now)) / 1000);
-  last = now;
   const verified = now < flashUntil;
   if (!marker) {
-    // resting: ease toward the spot beside the cursor
-    const rest = restSpot();
+    // resting: the comet follows the cursor on its own (`companion-cursor`), so nothing here needs to keep animating
     outline.style.display = "none";
     drawHoverGlow(GUIDE, 0);
     drawBubble(false);
-    if (!rest) return drawGuide(null), false;
-    guide = !guide ? rest : { x: guide.x + (rest.x - guide.x) * (1 - Math.exp(-dt / 0.07)), y: guide.y + (rest.y - guide.y) * (1 - Math.exp(-dt / 0.07)) };
-    drawGuide(guide);
-    return Math.hypot(rest.x - guide.x, rest.y - guide.y) > 0.5;
+    releaseGuide();
+    return false;
   }
   const color = verified ? DONE : GUIDE;
   const to = anchor(marker);
@@ -173,7 +184,7 @@ function frame(now: number): boolean {
   guide = to;
   drawOutline(color, 1);
   drawHoverGlow(color, pulse);
-  drawGuide(guide, small(marker) ? -4 - pulse * 4 : 0);
+  drawGuide(guide); // the comet breathes on its own: no extra bob
   drawBubble(true);
   return true;
 }
@@ -181,7 +192,6 @@ function frame(now: number): boolean {
 function loop(now: number) {
   raf = 0;
   if (frame(now)) raf = requestAnimationFrame(loop);
-  else last = 0;
 }
 const kick = () => {
   if (!raf) raf = requestAnimationFrame(loop);
@@ -212,7 +222,17 @@ await listen<Marker>("step-verified", () => {
 });
 await listen<Pt>("companion-cursor", (e) => {
   cursor = e.payload;
+  cue.track(cursor, { x: originX, y: originY });
   if (!marker) kick();
+});
+// The look (color, size, redraw cap, smoothing) and state (ripples while listening, spinner while thinking) are the ones the
+// companion window uses; Rust sends them to every page and resends them when this one reports ready.
+await listen<{ color: string; size: number; hz: number; tau: number; state: CueState }>("companion-style", (e) => {
+  cue.set({ color: e.payload.color, size: e.payload.size });
+  cue.configure(e.payload);
+  cue.setState(e.payload.state);
+  GUIDE = COLORS[e.payload.color as keyof typeof COLORS] ?? COLORS.green;
+  kick();
 });
 // Listeners are in place: ask Rust for the current ring and cursor (this window may have been created after they were sent).
 void invoke("canvas_ready");

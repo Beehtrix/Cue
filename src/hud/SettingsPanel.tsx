@@ -40,7 +40,7 @@ function PullRow({ name, hint }: { name: string; hint: string }) {
 }
 
 /** Dropdown of the models installed in the user's own Ollama. No typing: pick one, or copy the command to get one. */
-function ModelPicker({ ol, value, onPick }: { ol: OllamaView; value: string; onPick: (name: string) => void }) {
+function ModelPicker({ ol, value, onPick, onRefresh }: { ol: OllamaView; value: string; onPick: (name: string) => void; onRefresh: () => void }) {
   const [open, setOpen] = useState(false);
   const installed = ol.models.find((m) => m.name === value || m.name === `${value}:latest`);
   const warn = (m: OllamaModel | undefined) =>
@@ -90,7 +90,16 @@ function ModelPicker({ ol, value, onPick }: { ol: OllamaView; value: string; onP
           ))}
         </div>
       )}
-      {!ol.running && <p className="m-0 text-[11px] text-amber-300">Ollama is not running. Start it to see your models.</p>}
+      {!ol.running && (
+        <div className="flex items-center gap-2">
+          <p className="m-0 text-[11px] text-amber-300">
+            {ol.start === "notInstalled" ? "Ollama is not installed on this computer. Get it from ollama.com." : "Ollama did not start. Open it yourself, then refresh."}
+          </p>
+          <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={onRefresh} className="rounded border border-white/15 px-2 py-0.5 text-[11px] text-white/70 hover:bg-white/10">
+            Refresh
+          </button>
+        </div>
+      )}
       {ol.running && ol.models.length === 0 && (
         <div className="flex flex-col gap-1.5">
           <p className="m-0 text-[11px] text-white/50">
@@ -148,6 +157,16 @@ export function SettingsPanel({ companion, look }: { companion: boolean; look: C
   };
   useEffect(() => flush, []); // closing Settings inside the pause must not lose the choice
   const [ol, setOl] = useState<OllamaView | null>(null);
+  const [olBusy, setOlBusy] = useState(false); // asking Ollama (and starting it if it is not running) can take a few seconds
+  const olSeq = useRef(0);
+  const refreshOl = () => {
+    const mine = ++olSeq.current; // only the newest request may show its result or clear the busy state
+    setOlBusy(true);
+    void invoke<OllamaView>("ollama_models")
+      .then((r) => mine === olSeq.current && setOl(r))
+      .catch(() => mine === olSeq.current && setOl(null))
+      .finally(() => mine === olSeq.current && setOlBusy(false));
+  };
 
   /** Refresh what Rust knows (key stored? defaults). Form fields are only filled on first load so a slow save cannot undo a newer choice. */
   const load = async (fillForm = false) => {
@@ -164,7 +183,7 @@ export function SettingsPanel({ companion, look }: { companion: boolean; look: C
   }, []);
   // The installed models are read again whenever the service in use changes (Rust reads what was saved).
   useEffect(() => {
-    if (v) void invoke<OllamaView>("ollama_models").then(setOl).catch(() => setOl(null));
+    if (v) refreshOl();
   }, [v?.provider, v?.baseUrl, advanced]);
   useEffect(() => {
     if (v?.needsKey) keyBox.current?.focus();
@@ -408,9 +427,12 @@ export function SettingsPanel({ companion, look }: { companion: boolean; look: C
       </button>
       {(advanced || custom) && (
         <div className="flex flex-col gap-2">
-          {ol?.local && v.provider === provider ? (
+          {olBusy && provider === "ollama" && v.provider === provider && (ol === null || !ol.running) ? (
+            <p className="m-0 text-[12px] text-white/60">Starting Ollama…</p>
+          ) : ol?.local && v.provider === provider ? (
             <ModelPicker
               ol={ol}
+              onRefresh={refreshOl}
               value={model}
               onPick={(name) => {
                 setModel(name);

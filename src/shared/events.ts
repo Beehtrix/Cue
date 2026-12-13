@@ -80,6 +80,8 @@ export interface OllamaModel {
 export interface OllamaView {
   local: boolean;
   running: boolean;
+  /** What happened when Cue made sure Ollama was running: already up, started by Cue, not installed, or did not start. */
+  start: "up" | "started" | "notInstalled" | "failed" | null;
   models: OllamaModel[];
   ramGb: number;
   cores: number;

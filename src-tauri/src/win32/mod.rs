@@ -5,6 +5,7 @@ pub mod dpi;
 pub mod focus;
 pub mod hooks;
 pub mod job;
+pub mod ptt;
 pub mod stealth;
 pub mod sysinfo;
 pub mod target;

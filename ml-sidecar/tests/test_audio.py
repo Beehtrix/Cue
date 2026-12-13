@@ -242,6 +242,58 @@ async def test_connection_close_stops_the_pipeline(url, tmp_path, monkeypatch):
     assert eng.closed
 
 
+async def ask_voice(ws, kind, rid, payload=None):
+    await ws.send(json.dumps({"type": "request", "id": rid, "kind": kind, "payload": payload or {}}))
+    async with asyncio.timeout(15):
+        while True:
+            m = json.loads(await ws.recv())
+            if m.get("id") == rid:
+                return m
+
+
+async def test_voice_start_stop_returns_what_was_said(url, tmp_path, monkeypatch):
+    wav = tmp_path / "q.wav"
+    write_wav(wav, np.zeros(16000, dtype=np.float32))
+    eng = FakeEngine([[(1, "how do I", False), (1, "how do I rename a file", True)], [(2, "second one", True)]])
+    monkeypatch.setattr(handlers, "ENGINE_FACTORY", lambda: eng)
+    ws = await authed(url)
+    r = await ask_voice(ws, "voice_start", "a", {"file": str(wav), "realtime": False})
+    assert r["payload"]["state"] == "listening"
+    r = await ask_voice(ws, "voice_stop", "b")
+    assert r["payload"]["text"] == "how do I rename a file"
+    # the engine is kept for the next press, and a second press is a fresh question
+    await ask_voice(ws, "voice_start", "c", {"file": str(wav), "realtime": False})
+    r = await ask_voice(ws, "voice_stop", "d")
+    assert r["payload"]["text"] == "second one" and eng.opened == 2 and not eng.closed
+    # stop without start is empty, never an error
+    assert (await ask_voice(ws, "voice_stop", "e"))["payload"]["text"] == ""
+    await ws.close()
+
+
+async def test_voice_second_start_replaces_the_first_and_close_frees_the_engine(url, tmp_path, monkeypatch):
+    wav = tmp_path / "long.wav"
+    write_wav(wav, np.zeros(16000 * 20, dtype=np.float32))
+    eng = FakeEngine([[], []])
+    monkeypatch.setattr(handlers, "ENGINE_FACTORY", lambda: eng)
+    ws = await authed(url)
+    await ask_voice(ws, "voice_start", "a", {"file": str(wav), "realtime": True})
+    await ask_voice(ws, "voice_start", "b", {"file": str(wav), "realtime": True})
+    await ws.close()
+    for _ in range(50):
+        if eng.closed:
+            break
+        await asyncio.sleep(0.1)
+    assert eng.closed and eng.opened == 2
+
+
+async def test_voice_with_a_missing_file_reports_an_error(url, monkeypatch):
+    monkeypatch.setattr(handlers, "ENGINE_FACTORY", lambda: FakeEngine([[]]))
+    ws = await authed(url)
+    r = await ask_voice(ws, "voice_start", "a", {"file": "nope.wav"})
+    assert r["type"] == "error"
+    await ws.close()
+
+
 # --- real model (cached after the first run; ~45 MB download once) ---------------------------------------------------
 
 

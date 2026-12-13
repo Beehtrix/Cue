@@ -26,6 +26,8 @@ pub struct AppState {
     pub visible: AtomicBool,
     /// Cursor companion on/off (starts from settings.json, switched from the settings panel or the tray).
     pub companion: AtomicBool,
+    /// Voice questions (hold Ctrl+Alt) on/off.
+    pub voice_ask: AtomicBool,
     /// Running tutorial, if any (see runner.rs).
     pub tutor: Mutex<Option<crate::runner::Active>>,
     /// Set while the Python sidecar is down (see sidecar.rs).
@@ -38,6 +40,7 @@ impl AppState {
             hud: Mutex::new(hud),
             llm: Mutex::new(settings.llm.clone()),
             companion: AtomicBool::new(settings.companion),
+            voice_ask: AtomicBool::new(settings.voice_ask),
             config_dir,
             settings,
             settings_warning,
@@ -424,6 +427,7 @@ pub fn hud_action(app: &AppHandle, name: &str) {
         "ask" => quick_type_begin(app),
         "settings" => settings_toggle(app),
         "companion_toggle" => crate::companion::toggle(app),
+        "voice_ask_toggle" => crate::voice::toggle(app),
         "copy" => copy_code(app),
         "expand" => {
             if app.state::<AppState>().hud.lock().unwrap().phase == Phase::Pill {

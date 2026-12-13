@@ -122,7 +122,7 @@ function ModelPicker({ ol, value, onPick, onRefresh }: { ol: OllamaView; value: 
 }
 
 /** Provider + API key. Picking a provider is enough: the address and a default model come from Rust. */
-export function SettingsPanel({ companion, look }: { companion: boolean; look: CompanionLook }) {
+export function SettingsPanel({ companion, voiceAsk, look }: { companion: boolean; voiceAsk: boolean; look: CompanionLook }) {
   const [v, setV] = useState<LlmView | null>(null);
   const [provider, setProvider] = useState("");
   const [model, setModel] = useState("");
@@ -297,6 +297,25 @@ export function SettingsPanel({ companion, look }: { companion: boolean; look: C
           className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${companion ? "bg-indigo-400" : "bg-white/20"}`}
         >
           <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${companion ? "left-[18px]" : "left-0.5"}`} />
+        </button>
+      </div>
+
+      <div className="flex items-center gap-3 text-[12px] text-white/60">
+        <span className="flex-1">
+          Ask by voice
+          <span className="block text-[11px] text-white/40">Hold left Ctrl + left Alt, say your question, let go. The microphone is open only while you hold.</span>
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={voiceAsk}
+          aria-label="Ask by voice"
+          tabIndex={-1}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => act("voice_ask_toggle")}
+          className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${voiceAsk ? "bg-indigo-400" : "bg-white/20"}`}
+        >
+          <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${voiceAsk ? "left-[18px]" : "left-0.5"}`} />
         </button>
       </div>
 

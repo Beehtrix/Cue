@@ -13,6 +13,16 @@ pub enum Phase {
     Settings,
 }
 
+/// Asking by voice (hold Ctrl+Alt): listening to the question, then working out the words.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Voice {
+    #[default]
+    Off,
+    Listening,
+    Working,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Code {
     pub lang: String,
@@ -113,6 +123,9 @@ pub struct HudState {
     pub companion: bool,
     /// How the comet looks and moves (settings panel, "Cursor look").
     pub companion_look: CompanionLook,
+    /// Voice questions on (a setting; switch in the settings panel).
+    pub voice_ask: bool,
+    pub voice: Voice,
     #[serde(skip)]
     return_to: Phase,
     #[serde(skip)]
@@ -137,6 +150,8 @@ impl Default for HudState {
             tutor: None,
             companion: true,
             companion_look: CompanionLook::default(),
+            voice_ask: true,
+            voice: Voice::Off,
             return_to: Phase::Pill,
             listen: Listen::Off,
             answer_id: 0,
@@ -161,6 +176,15 @@ impl HudState {
             Phase::Card => self.phase = Phase::Pill,
             Phase::QuickType | Phase::Settings => return false,
         }
+        true
+    }
+
+    /// Show the answer card (a voice question has no Quick Type box to open it). Leaves Quick Type and Settings alone.
+    pub fn open_card(&mut self) -> bool {
+        if self.phase != Phase::Pill {
+            return false;
+        }
+        self.phase = Phase::Card;
         true
     }
 
@@ -270,9 +294,9 @@ impl HudState {
     /// What opening the card should ask: the newest finished line from the other side, unless already asked.
     /// What the comet shows: an answer being written beats live capture. Cue has no spoken output, so `speaking` is never used.
     pub fn companion_state(&self) -> &'static str {
-        if self.content.pending {
+        if self.content.pending || self.voice == Voice::Working {
             "thinking"
-        } else if self.listen == Listen::On {
+        } else if self.voice == Voice::Listening || self.listen == Listen::On {
             "listening"
         } else {
             "idle"
@@ -306,6 +330,22 @@ impl HudState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_voice_question_shows_in_the_comet_and_opens_the_card() {
+        let mut s = HudState::default();
+        s.voice = Voice::Listening;
+        assert_eq!(s.companion_state(), "listening");
+        s.voice = Voice::Working;
+        assert_eq!(s.companion_state(), "thinking");
+        s.voice = Voice::Off;
+        assert_eq!(s.companion_state(), "idle");
+        assert!(s.open_card());
+        assert_eq!(s.phase, Phase::Card);
+        assert!(!s.open_card(), "already open");
+        s.phase = Phase::QuickType;
+        assert!(!s.open_card(), "Quick Type and Settings keep the HUD");
+    }
 
     #[test]
     fn toggle_card_round_trips() {

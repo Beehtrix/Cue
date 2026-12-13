@@ -48,6 +48,9 @@ export interface HudState {
   tutor: TutorView | null;
   companion: boolean;
   companionLook: CompanionLook;
+  voiceAsk: boolean;
+  /** Asking by voice (hold Ctrl+Alt): listening to the question, then working out the words. */
+  voice: "off" | "listening" | "working";
 }
 
 /** Settings panel data (Rust `llm_get`). The API key itself never reaches the webview. */

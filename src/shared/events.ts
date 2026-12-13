@@ -1,6 +1,5 @@
 // Payloads emitted by Rust (src-tauri/src/hud.rs). Rust owns this state; the webview only renders it.
 export type Phase = "pill" | "card" | "quicktype" | "settings";
-export type Mode = "copilot" | "tutor";
 
 export interface Code {
   lang: string;
@@ -40,7 +39,6 @@ export interface CompanionLook {
 
 export interface HudState {
   phase: Phase;
-  mode: Mode;
   listening: boolean;
   transcriptLine: string;
   lines: Line[];

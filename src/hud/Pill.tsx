@@ -1,5 +1,5 @@
 import type { HudState } from "../shared/events";
-import { act, IconButton, Icons, ListenButton, ModeChip } from "./Chrome";
+import { act, IconButton, Icons, ListenButton } from "./Chrome";
 
 export function Pill({ s }: { s: HudState }) {
   return (
@@ -56,7 +56,6 @@ export function Pill({ s }: { s: HudState }) {
           </IconButton>
         </>
       )}
-      <ModeChip mode={s.mode} />
       <IconButton label="Settings" onClick={() => act("settings")}>
         {Icons.settings}
       </IconButton>

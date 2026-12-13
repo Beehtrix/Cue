@@ -27,6 +27,10 @@ public static class Dev {
     keybd_event(key, 0, 0, UIntPtr.Zero); keybd_event(key, 0, 2, UIntPtr.Zero);
     foreach (var m in mods) keybd_event(m, 0, 2, UIntPtr.Zero);
   }
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+  /// Process id of the top-level window under a screen point (0 if none).
+  public static int PidAt(int x, int y) { var h = GetAncestor(WindowFromPoint(new Point(x, y)), 2); uint p; GetWindowThreadProcessId(h, out p); return (int)p; }
   public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(80); mouse_event(2, 0, 0, 0, UIntPtr.Zero); mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
   public static int Windows(int pid, string title) {
     int n = 0;
@@ -132,6 +136,16 @@ try {
     [Dev]::Save((Join-Path $OutDir 'trace-done.png'))
   } else { Check 'File rect found in the log' $false }
   Check 'during a tutorial the canvas owns the guide (companion window hidden)' ([Dev]::Windows($c.Id, 'Cue Canvas') -ge 1 -and [Dev]::Windows($c.Id, 'Cue Companion') -eq 0) ("canvas=" + [Dev]::Windows($c.Id, 'Cue Canvas') + " companion=" + [Dev]::Windows($c.Id, 'Cue Companion'))
+  # 5) finishing the tutorial must bring the comet back (there is no mode to switch back by hand)
+  if ($m.Success) {
+    $x = [int]$m.Groups[1].Value + 100; $y = [int]$m.Groups[2].Value + 200   # inside step 2's rect (File sits at the top-left of the window)
+    $mine = @(Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -gt $t0 } | ForEach-Object { $_.Id })
+    $onMine = $mine -contains [Dev]::PidAt($x, $y)
+    if ($onMine) { [Dev]::Click($x, $y) }   # never click on a window that is not this check's own Notepad
+    $back = $false; $end = (Get-Date).AddSeconds(10)
+    while ($onMine -and (Get-Date) -lt $end -and -not $back) { Start-Sleep -Milliseconds 300; $back = ([Dev]::Windows($c.Id, 'Cue Canvas') -eq 0 -and [Dev]::Windows($c.Id, 'Cue Companion') -eq 1) }
+    Check 'after the tutorial ends the canvas is gone and the comet window is back' $back $(if ($onMine) { "canvas=" + [Dev]::Windows($c.Id, 'Cue Canvas') + " companion=" + [Dev]::Windows($c.Id, 'Cue Companion') } else { 'the click point is not over this check''s Notepad: no click sent' })
+  }
   Write-Host "Screenshots in $OutDir : rest.png hover.png trace-midway.png trace-done.png"
 } finally {
   Get-Process cue -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Kill() } catch {} }

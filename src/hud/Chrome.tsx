@@ -1,6 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { ReactNode } from "react";
-import type { HudState } from "../shared/events";
 
 /** Everything the HUD buttons can do goes through one Rust command (see ctl::hud_action). */
 export function act(name: string) {
@@ -85,25 +84,5 @@ export function ListenButton({ listening }: { listening: boolean }) {
     <IconButton label={label} onClick={() => act("listen")}>
       <span className={`h-2.5 w-2.5 rounded-full ${listening ? "cue-pulse bg-emerald-400" : "bg-white/45"}`} />
     </IconButton>
-  );
-}
-
-/** Copilot / Tutor; click to switch. */
-export function ModeChip({ mode }: { mode: HudState["mode"] }) {
-  const tutor = mode === "tutor";
-  return (
-    <button
-      type="button"
-      tabIndex={-1}
-      aria-label={tutor ? "Switch to Copilot" : "Switch to Tutor"}
-      title={tutor ? "Switch to Copilot" : "Switch to Tutor"}
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={() => act("mode")}
-      className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium transition-opacity hover:opacity-100 ${
-        tutor ? "bg-amber-400/20 text-amber-200" : "bg-indigo-400/20 text-indigo-200"
-      } opacity-80`}
-    >
-      {tutor ? "Tutor" : "Copilot"}
-    </button>
   );
 }

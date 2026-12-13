@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef } from "react";
 import type { HudState } from "../shared/events";
-import { act, IconButton, Icons, ListenButton, ModeChip } from "./Chrome";
+import { act, IconButton, Icons, ListenButton } from "./Chrome";
 import { CodeBlock } from "./CodeBlock";
 import { SettingsPanel } from "./SettingsPanel";
 
@@ -37,7 +37,6 @@ export function Card({ s }: { s: HudState }) {
     <div className="cue-in flex max-h-[340px] flex-col rounded-2xl border border-white/10 bg-[rgba(14,14,20,0.93)]">
       <div className="flex shrink-0 items-center gap-1 px-2 pb-1 pt-2">
         <ListenButton listening={s.listening} />
-        <ModeChip mode={s.mode} />
         <span className="flex-1" />
         {s.toast && <span className="mr-1 text-[11px] text-emerald-300">{s.toast}</span>}
         <IconButton label="Ask a question" onClick={() => act("ask")}>

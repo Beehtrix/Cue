@@ -198,13 +198,18 @@ pub async fn show_canvas(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// The canvases exist while a tutorial is running (Tutor mode), and not otherwise.
+/// One canvas change at a time: a stop and a start can follow each other quickly (a replaced tutorial), and two tasks
+/// building and destroying the same windows would leave the canvas out of step with the tutorial.
+static CANVAS_WORK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// The canvases exist while a tutorial is running, and not otherwise. Each task reads the state again once it holds the
+/// turn, so the last one to run always leaves the windows matching the tutorial as it is then.
 pub fn sync_canvas(app: &AppHandle) {
-    let want = app.state::<AppState>().hud.lock().unwrap().mode == crate::hud::Mode::Tutor;
     let a = app.clone();
     // never build/destroy windows from the main thread (deadlock on Windows)
     tauri::async_runtime::spawn(async move {
-        if want {
+        let _turn = CANVAS_WORK.lock().await;
+        if a.state::<AppState>().hud.lock().unwrap().tutor.is_some() {
             let _ = show_canvas(a).await;
         } else {
             hide_canvas(&a);

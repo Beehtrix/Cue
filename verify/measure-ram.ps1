@@ -30,6 +30,8 @@ function Get-TreeMB([int]$rootPid) {
 }
 
 if (-not (Test-Path $Exe)) { throw "exe not found: $Exe" }
+$tut = Join-Path $env:TEMP 'cue-ram-tutorial.json'
+@{ version = 1; title = 'RAM'; steps = @(@{ instruction = 'Click here'; target = @{ rect = @(200, 200, 200, 100) }; expect = @{ kind = 'click'; button = 'left' } }) } | ConvertTo-Json -Depth 8 | Set-Content $tut -Encoding utf8
 $rows = @()
 for ($i = 1; $i -le $Runs; $i++) {
     Get-Process cue -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
@@ -38,7 +40,11 @@ for ($i = 1; $i -le $Runs; $i++) {
     $pill = Get-TreeMB $p.Id
     [M]::Chord([byte[]](0x11, 0x12), 0x20); Start-Sleep -Seconds 8          # Ctrl+Alt+Space: open card (loads highlighter)
     $card = Get-TreeMB $p.Id
-    [M]::Chord([byte[]](0x11, 0x10), 0x54); Start-Sleep -Seconds 10         # Ctrl+Shift+T: Tutor mode (canvas window)
+    Stop-Process -Id $p.Id -Force; Start-Sleep 2
+    $env:CUE_TUTORIAL = $tut                                                # debug builds only: a tutorial running at launch means the canvas window exists
+    $p = Start-Process $Exe -PassThru
+    Remove-Item Env:CUE_TUTORIAL
+    Start-Sleep -Seconds ($SettleSec + 10)
     $tutor = Get-TreeMB $p.Id
     $rows += [pscustomobject]@{ Run = $i; 'Pill WS' = $pill.WS; 'Pill commit' = $pill.Commit; 'Card WS' = $card.WS; 'Card commit' = $card.Commit; 'Tutor WS' = $tutor.WS; 'Tutor commit' = $tutor.Commit; Procs = $tutor.Procs }
     Stop-Process -Id $p.Id -Force

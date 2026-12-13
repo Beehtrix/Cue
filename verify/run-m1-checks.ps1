@@ -151,17 +151,7 @@ try {
     [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Pump 700
     Rec 'quicktype-esc-cancels' (([W]::GetForegroundWindow() -eq $A.Handle) -and ((([W]::Ex($hud)) -band $NOACT) -ne 0)) "previous window foreground=$([W]::GetForegroundWindow() -eq $A.Handle)"
 
-    # 8. Tutor mode: canvas created lazily, protected, click-through (canvas forced above TestB, z-order asserted)
-    [W]::Chord(@($CTRL, $SHIFT), 0x54, $false); Pump 3500
-    $cv = [W]::FindAll('Cue Canvas', [uint32]$proc.Id)
-    if ($cv.Count -ge 1) {
-        $c0 = $cv[0]; $exC = [W]::Ex($c0); $zC = [W]::Z($c0); $zB2 = [W]::Z($B.Handle)
-        $px = [int]($B.Left + 50); $py = [int]($B.Top + 50)
-        $b4 = $cnt['uB']; if ($zC -lt $zB2) { [W]::ClickAt($px, $py); Pump 500 }
-        Rec 'tutor-canvas-protected-and-click-through' (([W]::Affinity($c0) -eq 0x11) -and (($exC -band $NOACT) -ne 0) -and ($zC -lt $zB2) -and ($cnt['uB'] -gt $b4)) ("affinity=0x{0:X}; canvas above B (z $zC < $zB2)=$($zC -lt $zB2); B received click=$($cnt['uB'] -gt $b4)" -f [W]::Affinity($c0))
-    } else { Rec 'tutor-canvas-protected-and-click-through' $false 'canvas window not found' }
-    [W]::Chord(@($CTRL, $SHIFT), 0x54, $false); Pump 1500
-    Rec 'tutor-canvas-destroyed-on-copilot' (([W]::FindAll('Cue Canvas', [uint32]$proc.Id)).Count -eq 0) 'canvas gone after switching back'
+    # (The canvas while a tutorial runs, its capture exclusion and click-through are checked by run-m2-checks.ps1.)
 }
 finally {
     if ($A) { $A.Close() }; if ($B) { $B.Close() }

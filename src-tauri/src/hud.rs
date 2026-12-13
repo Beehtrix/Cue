@@ -13,13 +13,6 @@ pub enum Phase {
     Settings,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Mode {
-    Copilot,
-    Tutor,
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Code {
     pub lang: String,
@@ -107,7 +100,6 @@ pub struct TutorView {
 #[serde(rename_all = "camelCase")]
 pub struct HudState {
     pub phase: Phase,
-    pub mode: Mode,
     pub listening: bool,
     pub transcript_line: String,
     pub lines: Vec<Line>,
@@ -136,7 +128,6 @@ impl Default for HudState {
     fn default() -> Self {
         Self {
             phase: Phase::Pill,
-            mode: Mode::Copilot,
             listening: false,
             transcript_line: "Not listening yet".into(),
             lines: Vec::new(),
@@ -310,14 +301,6 @@ impl HudState {
         self.phase = self.return_to;
         true
     }
-
-    pub fn toggle_mode(&mut self) -> bool {
-        self.mode = match self.mode {
-            Mode::Copilot => Mode::Tutor,
-            Mode::Tutor => Mode::Copilot,
-        };
-        true
-    }
 }
 
 #[cfg(test)]
@@ -471,14 +454,5 @@ mod tests {
         s.end_settings();
         assert_eq!(s.phase, Phase::Card);
         assert!(!s.end_settings(), "nothing to close");
-    }
-
-    #[test]
-    fn mode_toggle_flips() {
-        let mut s = HudState::default();
-        s.toggle_mode();
-        assert_eq!(s.mode, Mode::Tutor);
-        s.toggle_mode();
-        assert_eq!(s.mode, Mode::Copilot);
     }
 }

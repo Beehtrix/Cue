@@ -83,7 +83,7 @@ fn sync(app: &AppHandle, old: &HudState, new: &HudState) {
         app.state::<Arc<Keymap>>().sync_card_keys(app, new.card_open(), new.has_code());
         refresh_warning(app);
     }
-    if old.mode != new.mode {
+    if old.tutor.is_some() != new.tutor.is_some() {
         windows::sync_canvas(app);
     }
     if (&old.companion_look, old.companion_state()) != (&new.companion_look, new.companion_state()) {
@@ -236,9 +236,6 @@ pub fn dispatch(app: &AppHandle, action: Action) {
     match action {
         Action::AnswerToggle => answer_toggle(app),
         Action::QuickType => quick_type_begin(app),
-        Action::ModeToggle => {
-            mutate(app, |s| s.toggle_mode());
-        }
         Action::ScrollUp => scroll(app, -1),
         Action::ScrollDown => scroll(app, 1),
         Action::CopyCode => copy_code(app),
@@ -425,9 +422,6 @@ pub fn hud_action(app: &AppHandle, name: &str) {
     match name {
         "listen" => listen_toggle(app),
         "ask" => quick_type_begin(app),
-        "mode" => {
-            mutate(app, |s| s.toggle_mode());
-        }
         "settings" => settings_toggle(app),
         "companion_toggle" => crate::companion::toggle(app),
         "copy" => copy_code(app),
@@ -529,8 +523,4 @@ pub fn toggle_visible(app: &AppHandle) {
         st.visible.store(true, Ordering::Relaxed);
         let _ = windows::show_hud(app);
     }
-}
-
-pub fn toggle_mode(app: &AppHandle) {
-    mutate(app, |s| s.toggle_mode());
 }

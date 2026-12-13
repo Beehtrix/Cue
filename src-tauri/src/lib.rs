@@ -233,8 +233,8 @@ fn canvas_ready(app: AppHandle) {
 
 /// The settings panel's "Cursor look": the values are clamped in Rust (an unknown color falls back to green).
 #[tauri::command]
-fn companion_look_set(app: AppHandle, color: String, size: u32, hz: u32, tau: u32) {
-    companion::set_look(&app, settings::CompanionLook { color, size, hz, tau });
+fn companion_look_set(app: AppHandle, color: String, size: u32, hz: u32, tau: u32) -> Result<(), String> {
+    companion::set_look(&app, settings::CompanionLook { color, size, hz, tau })
 }
 
 /// Settings folder. Debug builds can point `CUE_CONFIG_DIR` at a throwaway folder (used by the live checks).

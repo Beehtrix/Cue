@@ -30,13 +30,21 @@ export function SettingsPanel({ companion, look }: { companion: boolean; look: C
   // The look being edited. The sliders must follow the finger at once; Rust gets the value after a short pause.
   const [draft, setDraft] = useState(look);
   const timer = useRef<number>(0);
+  const pending = useRef<CompanionLook | null>(null); // the latest look not yet sent to Rust
+  const flush = () => {
+    window.clearTimeout(timer.current);
+    const next = pending.current;
+    pending.current = null;
+    if (next) invoke("companion_look_set", { ...next }).catch((e) => setMsg({ ok: false, text: String(e) }));
+  };
   const change = (patch: Partial<CompanionLook>) => {
     const next = { ...draft, ...patch };
     setDraft(next);
+    pending.current = next;
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => void invoke("companion_look_set", next), 120);
+    timer.current = window.setTimeout(flush, 120);
   };
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => flush, []); // closing Settings inside the pause must not lose the choice
 
   /** Refresh what Rust knows (key stored? defaults). Form fields are only filled on first load so a slow save cannot undo a newer choice. */
   const load = async (fillForm = false) => {

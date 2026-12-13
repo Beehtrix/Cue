@@ -63,15 +63,13 @@ export function createCueCursor(opts: CueOptions = {}) {
   let tau = 35; // smoothing time constant, ms
   let gap = 0; // min ms between redraws (0 = every frame)
 
-  /** Keep `p` within `max` px of `c`: on a fast move the smoothing would otherwise carry a tail out of the small window. */
-  function within(p: Pt, c: Pt, max: number) {
-    const dx = p.x - c.x;
-    const dy = p.y - c.y;
-    const d = Math.hypot(dx, dy);
-    if (d > max) {
-      p.x = c.x + (dx / d) * max;
-      p.y = c.y + (dy / d) * max;
-    }
+  /** Keep `p` inside the window around `c`: on a fast move the smoothing would otherwise carry the tail (or the ripple ring) out of it.
+   *  The cursor is not centred in the window, so each side has its own room; `m` is the largest radius drawn around the head. */
+  function within(p: Pt, c: Pt, m: number) {
+    const left = c.x - origin.x; // room from the window's left edge to the cursor
+    const top = c.y - origin.y;
+    p.x = Math.min(c.x + Math.max(10, innerWidth - left - m), Math.max(c.x - Math.max(10, left - m), p.x));
+    p.y = Math.min(c.y + Math.max(10, innerHeight - top - m), Math.max(c.y - Math.max(10, top - m), p.y));
   }
 
   function draw() {
@@ -90,7 +88,7 @@ export function createCueCursor(opts: CueOptions = {}) {
     const k = 1 - Math.exp(-Math.min(100, now - (last || now)) / tau); // time-based: the same feel at any redraw rate
     last = now;
     const t = pinned ?? target;
-    const reach = Math.max(10, innerWidth / 2 - (o.size * 0.95 + 14)); // leave room for the glow's own radius at the window edge
+    const reach = Math.max(o.size * 0.95 + 14, o.size * 1.8); // glow radius, or the listening ring at its largest (1.8 x size)
     pos.x += (t.x - pos.x) * k;
     pos.y += (t.y - pos.y) * k;
     within(pos, t, reach);

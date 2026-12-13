@@ -161,21 +161,17 @@ pub fn resend_style(app: &AppHandle) {
 }
 
 /// Change how the comet looks or moves: clamp, remember in settings.json, apply live.
-pub fn set_look(app: &AppHandle, look: crate::settings::CompanionLook) {
+/// A failed save is reported (the look still applies for this run), and asking again saves again.
+pub fn set_look(app: &AppHandle, look: crate::settings::CompanionLook) -> Result<(), String> {
     let look = look.clamped();
     let st = app.state::<AppState>();
-    if st.hud.lock().unwrap().companion_look == look {
-        return;
-    }
-    if let Err(e) = crate::settings::Settings::save_key(&st.config_dir, "companion_look", serde_json::to_value(&look).unwrap_or_default()) {
-        #[cfg(debug_assertions)]
-        eprintln!("[cue] could not save the companion look: {e}");
-        let _ = e;
-    }
+    let saved = crate::settings::Settings::save_key(&st.config_dir, "companion_look", serde_json::to_value(&look).unwrap_or_default());
     crate::ctl::mutate(app, |s| {
+        let changed = s.companion_look != look;
         s.companion_look = look;
-        true
+        changed
     });
+    saved.map_err(|e| format!("Could not save the cursor look: {e}"))
 }
 
 /// A canvas finished loading: tell it where the cursor is right now.

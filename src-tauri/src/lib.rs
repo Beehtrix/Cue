@@ -4,6 +4,7 @@ mod companion;
 mod hotkeys;
 mod hud;
 mod llm_presets;
+mod ollama;
 mod planner;
 mod runner;
 mod settings;
@@ -194,6 +195,51 @@ fn llm_save(app: AppHandle, provider: String, model: String, base_url: String) -
     Ok(())
 }
 
+/// What the model dropdown shows for a local Ollama.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OllamaView {
+    /// The chosen service is a local, plain-http address: the dropdown applies.
+    local: bool,
+    /// Ollama answered.
+    running: bool,
+    models: Vec<ollama::Installed>,
+    ram_gb: f64,
+    cores: usize,
+    suggestions: Vec<ollama::Suggestion>,
+}
+
+/// Installed models plus what would fit this computer. Reads only the user's own local service; nothing is sent anywhere.
+#[tauri::command]
+async fn ollama_models(app: AppHandle) -> OllamaView {
+    let r = app.state::<ctl::AppState>().llm.lock().unwrap().resolve();
+    let ram = win32::sysinfo::total_ram_bytes();
+    let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let addr = if llm_presets::is_local(&r.base_url) { ollama::host_port(&r.base_url) } else { None };
+    let json = match &addr {
+        Some(a) => ollama::list_json(a).await,
+        None => None,
+    };
+    OllamaView {
+        local: addr.is_some(),
+        running: json.is_some(),
+        models: json.map(|j| ollama::parse_tags(&j, ram)).unwrap_or_default(),
+        ram_gb: (ram as f64 / 1_073_741_824.0 * 10.0).round() / 10.0,
+        cores,
+        suggestions: ollama::suggest(ram, cores),
+    }
+}
+
+/// Put `ollama pull <name>` on the clipboard (from Rust, so the HUD never has to take focus).
+#[tauri::command]
+fn ollama_copy_pull(app: AppHandle, name: String) -> Result<(), String> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+    if !ollama::is_model_name(&name) {
+        return Err("Not a model name".into());
+    }
+    app.clipboard().write_text(format!("ollama pull {name}")).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn key_save(key: String) -> Result<(), String> {
     ctl::key_save(&key)
@@ -266,7 +312,7 @@ fn open_settings_on_first_run(app: &AppHandle) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
-        .invoke_handler(tauri::generate_handler![hud_get, hud_resize, hud_quick_submit, hud_quick_cancel, canvas_ready, companion_look_set, hud_action, llm_get, llm_save, key_save, key_remove, llm_test])
+        .invoke_handler(tauri::generate_handler![hud_get, hud_resize, hud_quick_submit, hud_quick_cancel, canvas_ready, companion_look_set, hud_action, llm_get, llm_save, key_save, key_remove, llm_test, ollama_models, ollama_copy_pull])
         .on_window_event(|window, event| {
             // Clicking away from Quick Type cancels it; the user already chose a new focus, so don't steal it back.
             if let (WindowEvent::Focused(false), "hud") = (event, window.label()) {

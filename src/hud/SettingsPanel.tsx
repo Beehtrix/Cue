@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
-import type { CompanionLook, LlmView } from "../shared/events";
+import type { CompanionLook, LlmView, OllamaModel, OllamaView } from "../shared/events";
 import { act, IconButton, Icons } from "./Chrome";
 
 type Msg = { ok: boolean; text: string } | null;
@@ -14,6 +14,103 @@ const MOTIONS = [
 ];
 const button =
   "rounded-lg bg-white/10 px-3 py-1.5 text-[12px] font-medium text-white/90 hover:bg-white/20 disabled:opacity-40";
+
+const gb = (bytes: number) => `${(bytes / 1073741824).toFixed(1)} GB`;
+
+/** Row that copies `ollama pull <name>` (from Rust: the HUD never takes focus for the clipboard). */
+function PullRow({ name, hint }: { name: string; hint: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <div className="flex items-center gap-2 text-[12px] text-white/70">
+      <span className="flex-1">
+        {name} <span className="text-white/40">{hint}</span>
+      </span>
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label={`Copy command to download ${name}`}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => void invoke("ollama_copy_pull", { name }).then(() => setDone(true)).catch(() => {})}
+        className="rounded-lg bg-white/10 px-2 py-1 text-[11px] hover:bg-white/20"
+      >
+        {done ? "Copied" : "Copy command"}
+      </button>
+    </div>
+  );
+}
+
+/** Dropdown of the models installed in the user's own Ollama. No typing: pick one, or copy the command to get one. */
+function ModelPicker({ ol, value, onPick }: { ol: OllamaView; value: string; onPick: (name: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const installed = ol.models.find((m) => m.name === value || m.name === `${value}:latest`);
+  const warn = (m: OllamaModel | undefined) =>
+    m?.fit === "toobig"
+      ? `${m.name} (${gb(m.sizeBytes)}) is probably too big for this computer (${ol.ramGb} GB of memory). It may fail or be very slow.`
+      : m?.fit === "tight"
+        ? `${m.name} (${gb(m.sizeBytes)}) is a tight fit for ${ol.ramGb} GB of memory and may be slow.`
+        : null;
+  const note = warn(installed);
+  return (
+    <div className="flex flex-col gap-1 text-[12px] text-white/60">
+      Model
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label="Model"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        disabled={!ol.running || ol.models.length === 0}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => setOpen((o) => !o)}
+        className={`${field} flex items-center justify-between text-left`}
+      >
+        <span>{value || "No model chosen"}</span>
+        <span className="text-white/40">{open ? "▴" : "▾"}</span>
+      </button>
+      {open && (
+        <div role="listbox" aria-label="Installed models" className="flex max-h-40 flex-col overflow-y-auto rounded-lg border border-white/15 bg-black/40 no-scrollbar">
+          {ol.models.map((m) => (
+            <button
+              key={m.name}
+              type="button"
+              role="option"
+              tabIndex={-1}
+              aria-label={m.name}
+              aria-selected={m === installed}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setOpen(false);
+                onPick(m.name);
+              }}
+              className={`flex justify-between gap-2 px-3 py-1.5 text-left text-[13px] hover:bg-white/10 ${m === installed ? "text-indigo-200" : "text-white/85"}`}
+            >
+              <span>{m.name}</span>
+              <span className={m.fit === "ok" ? "text-white/40" : "text-amber-300"}>{gb(m.sizeBytes)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {!ol.running && <p className="m-0 text-[11px] text-amber-300">Ollama is not running. Start it to see your models.</p>}
+      {ol.running && ol.models.length === 0 && (
+        <div className="flex flex-col gap-1.5">
+          <p className="m-0 text-[11px] text-white/50">
+            No models downloaded yet. Suggested for this computer ({ol.ramGb} GB of memory, {ol.cores} cores). Copy a command and run it in a terminal.
+          </p>
+          {ol.suggestions.map((s) => (
+            <PullRow key={s.name} name={s.name} hint={`about ${s.sizeGb} GB`} />
+          ))}
+        </div>
+      )}
+      {ol.running && ol.models.length > 0 && !installed && value && (
+        <div className="flex flex-col gap-1">
+          <p className="m-0 text-[11px] text-amber-300">{value} is not downloaded. Pick another model or copy the command.</p>
+          <PullRow name={value} hint="" />
+        </div>
+      )}
+      {note && <p className="m-0 text-[11px] text-amber-300">{note}</p>}
+    </div>
+  );
+}
 
 /** Provider + API key. Picking a provider is enough: the address and a default model come from Rust. */
 export function SettingsPanel({ companion, look }: { companion: boolean; look: CompanionLook }) {
@@ -45,6 +142,7 @@ export function SettingsPanel({ companion, look }: { companion: boolean; look: C
     timer.current = window.setTimeout(flush, 120);
   };
   useEffect(() => flush, []); // closing Settings inside the pause must not lose the choice
+  const [ol, setOl] = useState<OllamaView | null>(null);
 
   /** Refresh what Rust knows (key stored? defaults). Form fields are only filled on first load so a slow save cannot undo a newer choice. */
   const load = async (fillForm = false) => {
@@ -59,6 +157,10 @@ export function SettingsPanel({ companion, look }: { companion: boolean; look: C
   useEffect(() => {
     void load(true);
   }, []);
+  // The installed models are read again whenever the service in use changes (Rust reads what was saved).
+  useEffect(() => {
+    if (v) void invoke<OllamaView>("ollama_models").then(setOl).catch(() => setOl(null));
+  }, [v?.provider, v?.baseUrl, advanced]);
   useEffect(() => {
     if (v?.needsKey) keyBox.current?.focus();
   }, [v?.needsKey]);
@@ -300,10 +402,23 @@ export function SettingsPanel({ companion, look }: { companion: boolean; look: C
       </button>
       {(advanced || custom) && (
         <div className="flex flex-col gap-2">
-          <label className="flex flex-col gap-1 text-[12px] text-white/60">
-            Model
-            <input aria-label="Model" className={field} value={model} spellCheck={false} onChange={(e) => setModel(e.target.value)} />
-          </label>
+          {ol?.local && v.provider === provider ? (
+            <ModelPicker
+              ol={ol}
+              value={model}
+              onPick={(name) => {
+                setModel(name);
+                void invoke("llm_save", { provider, model: custom || name !== preset?.defaultModel ? name : "", baseUrl: custom ? baseUrl : "" })
+                  .then(() => load())
+                  .catch((e) => setMsg({ ok: false, text: String(e) }));
+              }}
+            />
+          ) : (
+            <label className="flex flex-col gap-1 text-[12px] text-white/60">
+              Model
+              <input aria-label="Model" className={field} value={model} spellCheck={false} onChange={(e) => setModel(e.target.value)} />
+            </label>
+          )}
           <label className="flex flex-col gap-1 text-[12px] text-white/60">
             Service address
             <input

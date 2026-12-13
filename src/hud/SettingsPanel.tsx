@@ -1,12 +1,17 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
-import type { LlmView, OllamaModel, OllamaView } from "../shared/events";
+import type { CompanionLook, LlmView, OllamaModel, OllamaView } from "../shared/events";
 import { act, IconButton, Icons } from "./Chrome";
 
 type Msg = { ok: boolean; text: string } | null;
 
 const field =
   "w-full rounded-lg border border-white/15 bg-black/30 px-3 py-2 text-[13px] text-white outline-none placeholder:text-white/35 focus:border-indigo-300/60 disabled:opacity-50";
+const SWATCHES: Record<string, string> = { pink: "#ff6ec7", green: "#5cff9d", blue: "#4dc9ff", yellow: "#ffe45c" };
+const MOTIONS = [
+  { label: "Smooth", hz: 60 },
+  { label: "Balanced", hz: 30 },
+];
 const button =
   "rounded-lg bg-white/10 px-3 py-1.5 text-[12px] font-medium text-white/90 hover:bg-white/20 disabled:opacity-40";
 
@@ -108,7 +113,7 @@ function ModelPicker({ ol, value, onPick }: { ol: OllamaView; value: string; onP
 }
 
 /** Provider + API key. Picking a provider is enough: the address and a default model come from Rust. */
-export function SettingsPanel({ companion }: { companion: boolean }) {
+export function SettingsPanel({ companion, look }: { companion: boolean; look: CompanionLook }) {
   const [v, setV] = useState<LlmView | null>(null);
   const [provider, setProvider] = useState("");
   const [model, setModel] = useState("");
@@ -119,6 +124,29 @@ export function SettingsPanel({ companion }: { companion: boolean }) {
   const [busy, setBusy] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const keyBox = useRef<HTMLInputElement>(null);
+  // The look being edited. The sliders must follow the finger at once; Rust gets the value after a short pause.
+  const [draft, setDraft] = useState(look);
+  const timer = useRef<number>(0);
+  const [lookErr, setLookErr] = useState(""); // a failed save of the cursor look, kept apart from provider messages
+  const pending = useRef<CompanionLook | null>(null); // the latest look not yet sent to Rust
+  const flush = () => {
+    window.clearTimeout(timer.current);
+    const next = pending.current;
+    pending.current = null;
+    if (next)
+      invoke("companion_look_set", { ...next }).then(
+        () => setLookErr(""),
+        (e) => setLookErr(String(e)),
+      );
+  };
+  const change = (patch: Partial<CompanionLook>) => {
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    pending.current = next;
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(flush, 120);
+  };
+  useEffect(() => flush, []); // closing Settings inside the pause must not lose the choice
   const [ol, setOl] = useState<OllamaView | null>(null);
 
   /** Refresh what Rust knows (key stored? defaults). Form fields are only filled on first load so a slow save cannot undo a newer choice. */
@@ -253,6 +281,51 @@ export function SettingsPanel({ companion }: { companion: boolean }) {
         </button>
       </div>
 
+      {companion && (
+        <div className="flex flex-col gap-2.5 text-[12px] text-white/60" aria-label="Cursor look">
+          <div className="flex items-center gap-2">
+            <span className="w-14">Color</span>
+            {Object.entries(SWATCHES).map(([name, hex]) => (
+              <button
+                key={name}
+                type="button"
+                tabIndex={-1}
+                aria-label={name}
+                aria-pressed={draft.color === name}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => change({ color: name })}
+                style={{ background: hex }}
+                className={`h-5 w-5 rounded-full ${draft.color === name ? "ring-2 ring-white ring-offset-2 ring-offset-[#0e0e14]" : "opacity-70 hover:opacity-100"}`}
+              />
+            ))}
+          </div>
+          <label className="flex items-center gap-2">
+            <span className="w-14">Size</span>
+            <input aria-label="Size" type="range" min={8} max={22} step={1} tabIndex={-1} className="flex-1" value={draft.size} onChange={(e) => change({ size: Number(e.target.value) })} />
+            <span className="w-6 text-right tabular-nums">{draft.size}</span>
+          </label>
+          <div className="flex items-center gap-2">
+            <span className="w-14">Motion</span>
+            {MOTIONS.map((m) => (
+              <button
+                key={m.label}
+                type="button"
+                tabIndex={-1}
+                aria-pressed={(draft.hz >= 60) === (m.hz >= 60)}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => change({ hz: m.hz })}
+                className={`rounded-lg px-2.5 py-1 ${(draft.hz >= 60) === (m.hz >= 60) ? "bg-indigo-400 text-white" : "bg-white/10 text-white/80 hover:bg-white/20"}`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <p className="m-0 text-[11px] leading-snug text-white/40">
+            {draft.hz >= 60 ? "Smooth follows the cursor most closely but uses more CPU while you move the mouse." : "Balanced is smooth enough for most people and lighter on the CPU."}
+          </p>
+        </div>
+      )}
+
       <p className="m-0 text-[11px] leading-snug text-white/45">
         Walkthroughs send the front app's name and the labels of its buttons and menus to this provider. Never window titles, tab or file
         names, text fields, anything you typed, or screenshots. In web browsers only the app name is sent.
@@ -322,6 +395,7 @@ export function SettingsPanel({ companion }: { companion: boolean }) {
             Remove key
           </button>
         )}
+        {lookErr && <span className="text-[12px] text-amber-300">{lookErr}</span>}
         {msg && <span className={`text-[12px] ${msg.ok ? "text-emerald-300" : "text-amber-300"}`}>{msg.text}</span>}
       </div>
 

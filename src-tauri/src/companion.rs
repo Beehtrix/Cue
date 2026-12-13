@@ -1,12 +1,14 @@
 //! The cursor companion: a small guide that rests beside the real cursor.
-//! - Outside a tutorial it is its own tiny window and Rust moves it with the cursor (`win32::stealth::move_to`): no JavaScript
-//!   and no repaint per move, so it costs almost nothing.
+//! - Outside a tutorial it is its own small window (`src/companion/`, the comet). Rust keeps it centred on the rest spot beside
+//!   the cursor (`win32::stealth::move_to`) and sends the cursor and the window origin in one `companion-pos` event; the page
+//!   smooths and draws the head and tail relative to the window. It animates only while moving or in a state.
 //! - During a tutorial (Tutor mode) the full-screen canvas owns the guide: it flies to the target and traces or hovers
 //!   (`src/canvas/`). The canvas is click-through and never sees the mouse, so this thread sends it the cursor position.
 use crate::ctl::AppState;
 use crate::hud::Mode;
 use crate::windows;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -14,6 +16,8 @@ const POLL: Duration = Duration::from_millis(16);
 const IDLE: Duration = Duration::from_millis(150);
 /// Logical px right/below the real cursor where the guide's centre rests, so it never covers what is being clicked.
 pub const REST_OFFSET: f64 = 18.0;
+/// Last `companion-pos` sent, so a window that loads late can be told where the cursor is.
+static LAST_POS: Mutex<Option<Pos>> = Mutex::new(None);
 
 /// Whether the companion window should be showing right now. The window is built asynchronously, so a hide that arrives
 /// while it is still being built must win over the show that finishes afterwards.
@@ -26,6 +30,15 @@ pub struct Cursor {
     pub y: i32,
 }
 
+/// What the comet page needs: the cursor and the window's top-left, physical px in virtual-desktop space.
+#[derive(Clone, Copy, serde::Serialize, PartialEq, Debug)]
+pub struct Pos {
+    pub cx: i32,
+    pub cy: i32,
+    pub ox: i32,
+    pub oy: i32,
+}
+
 /// Only a moved cursor is worth an event.
 pub fn should_emit(prev: Option<Cursor>, cur: Cursor) -> bool {
     prev != Some(cur)
@@ -35,17 +48,6 @@ pub fn should_emit(prev: Option<Cursor>, cur: Cursor) -> bool {
 pub fn window_spot(cursor: Cursor, scale: f64, size: i32) -> (f64, f64) {
     let off = REST_OFFSET * scale;
     (cursor.x as f64 + off - size as f64 / 2.0, cursor.y as f64 + off - size as f64 / 2.0)
-}
-
-/// One step of easing from `pos` toward `target` over `dt` seconds (frame-rate independent). Snaps when close.
-pub fn ease(pos: (f64, f64), target: (f64, f64), dt: f64) -> (f64, f64) {
-    let k = 1.0 - (-dt / 0.07).exp();
-    let next = (pos.0 + (target.0 - pos.0) * k, pos.1 + (target.1 - pos.1) * k);
-    if (target.0 - next.0).abs() < 0.5 && (target.1 - next.1).abs() < 0.5 {
-        target
-    } else {
-        next
-    }
 }
 
 fn primary_scale() -> f64 {
@@ -62,11 +64,14 @@ pub fn start(app: &AppHandle) {
         let mut pos = (0.0, 0.0);
         let mut last_moved = (i32::MIN, i32::MIN);
         let (mut scale, mut scale_at) = (primary_scale(), Instant::now());
-        let mut tick = Instant::now();
         loop {
             let st = app.state::<AppState>();
             let on = st.companion.load(Ordering::Relaxed);
-            let tutor = st.hud.lock().unwrap().mode == Mode::Tutor;
+            let (tutor, hz) = {
+                let h = st.hud.lock().unwrap();
+                (h.mode == Mode::Tutor, h.companion_look.hz.max(1))
+            };
+            let poll = Duration::from_millis(1000 / hz as u64);
             let want_window = on && !tutor;
             if want_window != shown {
                 shown = want_window;
@@ -91,8 +96,6 @@ pub fn start(app: &AppHandle) {
                     windows::hide_companion(&a);
                 }
             }
-            let dt = tick.elapsed().as_secs_f64().min(0.1);
-            tick = Instant::now();
             if !on {
                 prev = None;
                 std::thread::sleep(IDLE);
@@ -115,18 +118,60 @@ pub fn start(app: &AppHandle) {
                     scale_at = Instant::now();
                 }
                 let size = (windows::COMPANION_SIZE * scale).round() as i32;
-                pos = ease(pos, window_spot(cur, scale, size), dt);
+                pos = window_spot(cur, scale, size); // rigid: the page does the smoothing
                 let at = (pos.0.round() as i32, pos.1.round() as i32);
                 if at != last_moved {
                     if let Some(raw) = windows::companion_raw(&app) {
                         crate::win32::stealth::move_to(windows::hwnd_from(raw), at.0, at.1);
                         last_moved = at;
+                        let p = Pos { cx: cur.x, cy: cur.y, ox: at.0, oy: at.1 };
+                        *LAST_POS.lock().unwrap() = Some(p);
+                        let _ = app.emit("companion-pos", p);
                     }
                 }
             }
-            std::thread::sleep(POLL);
+            std::thread::sleep(if shown { poll } else { POLL });
         }
     });
+}
+
+/// The comet page finished loading: tell it where the cursor and the window are right now.
+pub fn resend_pos(app: &AppHandle) {
+    if let Some(p) = *LAST_POS.lock().unwrap() {
+        let _ = app.emit("companion-pos", p);
+    }
+}
+
+/// Payload of `companion-style`: how the comet looks and moves, and which state it shows.
+#[derive(Clone, serde::Serialize)]
+pub struct Style {
+    #[serde(flatten)]
+    pub look: crate::settings::CompanionLook,
+    pub state: &'static str,
+}
+
+pub fn style_of(hud: &crate::hud::HudState) -> Style {
+    Style { look: hud.companion_look.clone(), state: hud.companion_state() }
+}
+
+/// The comet page finished loading: tell it the look and state (they are not part of any position event).
+pub fn resend_style(app: &AppHandle) {
+    let style = style_of(&app.state::<AppState>().hud.lock().unwrap());
+    let _ = app.emit("companion-style", style);
+}
+
+/// Change how the comet looks or moves: clamp, remember in settings.json, apply live.
+/// A failed save is reported (the look still applies for this run), and asking again saves again.
+pub fn set_look(app: &AppHandle, look: crate::settings::CompanionLook) -> Result<(), String> {
+    let look = look.clamped();
+    let st = app.state::<AppState>();
+    let saved = crate::settings::Settings::save_key(&st.config_dir, "companion_look", serde_json::to_value(&look).unwrap_or_default());
+    crate::ctl::mutate(app, |s| {
+        let changed = s.companion_look != look;
+        s.companion_look = look;
+        changed
+    });
+    saved.map_err(|e| format!("Could not save the cursor look: {e}"))
 }
 
 /// A canvas finished loading: tell it where the cursor is right now.
@@ -177,15 +222,5 @@ mod tests {
         let c = Cursor { x: 100, y: 200 };
         assert_eq!(window_spot(c, 1.0, 56), (100.0 + 18.0 - 28.0, 200.0 + 18.0 - 28.0));
         assert_eq!(window_spot(c, 2.0, 112), (100.0 + 36.0 - 56.0, 200.0 + 36.0 - 56.0));
-    }
-
-    #[test]
-    fn easing_approaches_the_target_and_snaps_when_close() {
-        let t = (100.0, 100.0);
-        let a = ease((0.0, 0.0), t, 0.016);
-        assert!(a.0 > 0.0 && a.0 < 100.0);
-        assert!(ease(a, t, 0.016).0 > a.0, "keeps closing in");
-        assert_eq!(ease((99.8, 99.8), t, 0.016), t, "snaps within half a pixel");
-        assert_eq!(ease((0.0, 0.0), t, 100.0).0.round(), 100.0, "a long pause lands on it");
     }
 }

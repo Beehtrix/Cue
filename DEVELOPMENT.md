@@ -50,6 +50,10 @@ Debug builds run the sidecar from `ml-sidecar\.venv`; a `cue-sidecar\cue-sidecar
 ### Cursor companion
 A small guide rests beside your cursor. During a walkthrough it flies to the control, draws its border when the control is large and hovers over it when it is small, with the instruction in a bubble next to it. Turn it off in Settings (or from the tray). It never takes focus or clicks, and screen capture does not see it.
 
+Outside a walkthrough the guide is a comet (head, three tails, soft glow) in its own small click-through window. Rust moves that window with the cursor and sends the cursor position; the page (`src/companion/`) does the smoothing and drawing. Settings, under the companion switch: color (pink, green, blue, yellow), size (8 to 22), motion (Balanced = 30 updates a second, Smooth = 60; defaults: green, 13, Balanced), saved in `settings.json` as `companion_look` and applied live. The comet shows a state: ripples while Cue is listening, a spinner while an answer is being written. Cue has no spoken output, so the "speaking" state exists in the page but is never used.
+
+It animates only while it moves or shows a state, and the page stops redrawing once the tail has settled, so it costs about nothing when the mouse is still. Moving the mouse costs more than a bare orb, since Windows has to recomposite a transparent window on every move; fewer updates and more smoothing lower that cost.
+
 ### Local models (Ollama)
 With the Ollama provider (or a custom address on this computer), Settings > Advanced shows the model as a dropdown of the models you have downloaded (read from your local Ollama, `/api/tags`). A model that is probably too big for your memory gets a warning. If you have none, Cue suggests a few small ones based on your memory and CPU cores (read locally, never sent anywhere) with a button that copies the `ollama pull` command. Cue never downloads models itself.
 

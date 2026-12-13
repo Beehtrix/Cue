@@ -103,6 +103,39 @@ impl Llm {
     }
 }
 
+pub const LOOK_COLORS: [&str; 4] = ["pink", "green", "blue", "yellow"];
+
+/// How the comet looks and moves. Always run through `clamped()` before use: the file and the webview are not trusted.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct CompanionLook {
+    pub color: String,
+    /// Head size, px (8 to 22).
+    pub size: u32,
+    /// Position updates and redraws per second.
+    pub hz: u32,
+    /// Smoothing time constant, ms: lower follows the cursor tighter and costs more CPU.
+    pub tau: u32,
+}
+
+impl Default for CompanionLook {
+    fn default() -> Self {
+        Self { color: "green".into(), size: 13, hz: 30, tau: 35 }
+    }
+}
+
+impl CompanionLook {
+    pub fn clamped(mut self) -> Self {
+        if !LOOK_COLORS.contains(&self.color.as_str()) {
+            self.color = Self::default().color;
+        }
+        self.size = self.size.clamp(8, 22);
+        self.hz = self.hz.clamp(10, 120);
+        self.tau = self.tau.clamp(10, 300);
+        self
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Settings {
@@ -111,11 +144,12 @@ pub struct Settings {
     pub llm: Llm,
     /// The small guide that rests beside the cursor and shows where to click during a walkthrough.
     pub companion: bool,
+    pub companion_look: CompanionLook,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { hotkeys: Hotkeys::default(), hud: HudLayout::default(), llm: Llm::default(), companion: true }
+        Self { hotkeys: Hotkeys::default(), hud: HudLayout::default(), llm: Llm::default(), companion: true, companion_look: CompanionLook::default() }
     }
 }
 
@@ -255,6 +289,39 @@ mod tests {
         assert!(Settings::default().companion);
         assert!(Settings::parse("{}").0.companion);
         assert!(!Settings::parse(r#"{"companion":false}"#).0.companion);
+    }
+
+    #[test]
+    fn look_defaults_and_partial_files() {
+        let d = CompanionLook::default();
+        assert_eq!((d.color.as_str(), d.size, d.hz, d.tau), ("green", 13, 30, 35));
+        let (s, w) = Settings::parse(r#"{"companion_look":{"color":"pink"}}"#);
+        assert!(w.is_none());
+        assert_eq!((s.companion_look.color.as_str(), s.companion_look.size, s.companion_look.tau), ("pink", 13, 35));
+    }
+
+    #[test]
+    fn look_values_are_clamped_and_a_bad_color_falls_back() {
+        let l = CompanionLook { color: "red".into(), size: 99, hz: 1000, tau: 1 }.clamped();
+        assert_eq!((l.color.as_str(), l.size, l.hz, l.tau), ("green", 22, 120, 10));
+        let l = CompanionLook { color: "blue".into(), size: 2, hz: 0, tau: 9999 }.clamped();
+        assert_eq!((l.color.as_str(), l.size, l.hz, l.tau), ("blue", 8, 10, 300));
+    }
+
+    #[test]
+    fn look_is_saved_without_touching_other_keys() {
+        let d = std::env::temp_dir().join(format!("cue-look-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("settings.json"), r#"{"companion":false,"future":{"x":1}}"#).unwrap();
+        let look = CompanionLook { color: "yellow".into(), size: 18, hz: 60, tau: 50 };
+        Settings::save_key(&d, "companion_look", serde_json::to_value(&look).unwrap()).unwrap();
+        let (s, w) = Settings::load(d.clone());
+        assert!(w.is_none());
+        assert_eq!(s.companion_look, look);
+        assert!(!s.companion);
+        assert!(std::fs::read_to_string(d.join("settings.json")).unwrap().contains("\"future\""));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

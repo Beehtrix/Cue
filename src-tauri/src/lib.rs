@@ -273,6 +273,14 @@ async fn llm_test(app: AppHandle) -> Result<String, String> {
 fn canvas_ready(app: AppHandle) {
     runner::resend_marker(&app);
     companion::resend_cursor(&app);
+    companion::resend_pos(&app);
+    companion::resend_style(&app);
+}
+
+/// The settings panel's "Cursor look": the values are clamped in Rust (an unknown color falls back to green).
+#[tauri::command]
+fn companion_look_set(app: AppHandle, color: String, size: u32, hz: u32, tau: u32) -> Result<(), String> {
+    companion::set_look(&app, settings::CompanionLook { color, size, hz, tau })
 }
 
 /// Settings folder. Debug builds can point `CUE_CONFIG_DIR` at a throwaway folder (used by the live checks).
@@ -304,7 +312,7 @@ fn open_settings_on_first_run(app: &AppHandle) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
-        .invoke_handler(tauri::generate_handler![hud_get, hud_resize, hud_quick_submit, hud_quick_cancel, canvas_ready, hud_action, llm_get, llm_save, key_save, key_remove, llm_test, ollama_models, ollama_copy_pull])
+        .invoke_handler(tauri::generate_handler![hud_get, hud_resize, hud_quick_submit, hud_quick_cancel, canvas_ready, companion_look_set, hud_action, llm_get, llm_save, key_save, key_remove, llm_test, ollama_models, ollama_copy_pull])
         .on_window_event(|window, event| {
             // Clicking away from Quick Type cancels it; the user already chose a new focus, so don't steal it back.
             if let (WindowEvent::Focused(false), "hud") = (event, window.label()) {
@@ -319,6 +327,7 @@ pub fn run() {
             let (settings, settings_warning) = Settings::load(config_dir.clone());
             let mut hud = HudState::default();
             hud.companion = settings.companion;
+            hud.companion_look = settings.companion_look.clone().clamped();
             let (keymap, key_warnings) = Keymap::from_settings(&settings.hotkeys);
             let dpi_warning = (!win32::dpi::is_per_monitor_v2())
                 .then(|| "DPI awareness is not Per-Monitor-V2: overlay placement may be off".to_string());

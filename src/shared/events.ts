@@ -31,6 +31,13 @@ export interface TutorView {
   replan: boolean;
 }
 
+export interface CompanionLook {
+  color: string;
+  size: number;
+  hz: number;
+  tau: number;
+}
+
 export interface HudState {
   phase: Phase;
   mode: Mode;
@@ -42,6 +49,7 @@ export interface HudState {
   toast: string | null;
   tutor: TutorView | null;
   companion: boolean;
+  companionLook: CompanionLook;
 }
 
 /** Settings panel data (Rust `llm_get`). The API key itself never reaches the webview. */

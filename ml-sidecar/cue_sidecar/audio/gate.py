@@ -5,6 +5,7 @@ from difflib import SequenceMatcher
 WINDOW_S = 8.0
 SIMILAR = 0.6
 MIN_CHARS = 6  # too little text to judge, so keep it
+CONTAINED = 0.6  # a remote line inside a mic line only counts when it makes up most of it
 
 
 def _norm(text: str) -> str:
@@ -17,7 +18,7 @@ class EchoGate:
 
     def note_remote(self, text: str, t: float) -> None:
         n = _norm(text)
-        if n:
+        if len(n) >= MIN_CHARS:  # "okay" or a half-heard "I" would match almost any mic line
             self._remote.append((t, n))
         self._remote = [(ts, x) for ts, x in self._remote if t - ts <= WINDOW_S]
 
@@ -29,6 +30,6 @@ class EchoGate:
         for ts, r in self._remote:
             if t - ts > WINDOW_S:
                 continue
-            if m in r or r in m or SequenceMatcher(None, m, r).ratio() >= SIMILAR:
+            if m in r or (r in m and len(r) >= CONTAINED * len(m)) or SequenceMatcher(None, m, r).ratio() >= SIMILAR:
                 return True
         return False

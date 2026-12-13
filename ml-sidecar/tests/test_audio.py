@@ -66,6 +66,21 @@ def test_different_speech_and_silent_remote_are_kept():
     assert not g.is_echo("ok", 2.0)  # too short to judge
 
 
+def test_short_remote_words_do_not_swallow_the_users_own_speech():
+    # A remote "Okay." or a half-heard "I" must not hide a mic line that merely contains the same word.
+    for remote in ("Okay.", "I", "the", "yes sure"):
+        g = EchoGate()
+        g.note_remote(remote, 1.0)
+        assert not g.is_echo("okay so I think we should ship it on Friday", 2.0), remote
+        assert not g.is_echo("I will join the call in five minutes", 2.0), remote
+
+
+def test_bleed_with_a_little_extra_noise_is_still_echo():
+    g = EchoGate()
+    g.note_remote("lets review the quarterly numbers", 1.0)
+    assert g.is_echo("uh lets review the quarterly numbers", 2.0)
+
+
 def test_echo_window_expires():
     g = EchoGate()
     g.note_remote("lets review the quarterly numbers", 1.0)

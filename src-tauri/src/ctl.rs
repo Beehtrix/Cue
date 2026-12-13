@@ -327,6 +327,18 @@ pub fn ask(app: &AppHandle, question: &str) {
     let handle = app.state::<crate::sidecar::Handle>().inner().clone();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        // A local Ollama that is not running is started first (see ollama.rs).
+        if let Some(addr) = crate::llm_presets::is_local(&base_url).then(|| crate::ollama::host_port(&base_url)).flatten() {
+            let why = match app.state::<crate::ollama::Host>().ensure_running(&addr).await {
+                crate::ollama::Start::NotInstalled => Some("Ollama is not installed. Get it from ollama.com."),
+                crate::ollama::Start::Failed => Some("Ollama did not start. Open it yourself and ask again."),
+                _ => None,
+            };
+            if let Some(why) = why {
+                mutate(&app, |s| s.apply_answer(id, vec![], None, true, Some(why.into())));
+                return;
+            }
+        }
         let payload = serde_json::json!({
             "request_id": id.to_string(), "question": question, "transcript": transcript,
             "base_url": base_url, "model": model, "key": key,

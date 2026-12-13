@@ -1,10 +1,13 @@
 //! The models installed in a local Ollama, and which ones suit this computer.
 //! Talks only to the address the user configured when it is on this machine (plain HTTP/1.0 over a local socket: no new
 //! dependency, nothing leaves the computer). The pure parts (parsing, fit, suggestions) are unit-tested.
+use crate::win32::job::Job;
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::process::{Child, Command};
 
 const GB: f64 = 1_073_741_824.0;
 
@@ -111,6 +114,77 @@ pub async fn list_json(host_port: &str) -> Option<String> {
     tokio::time::timeout(Duration::from_secs(2), work).await.ok().flatten()
 }
 
+/// What `Host::ensure_running` found or did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Start {
+    /// Already answering (started by the user or by an earlier call); Cue leaves it alone.
+    Up,
+    /// Cue started it just now.
+    Started,
+    NotInstalled,
+    Failed,
+}
+
+/// `ollama.exe` in the per-user install folder, else the first one on PATH.
+pub fn find_exe(local_app_data: Option<&Path>, path_var: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    let installed = local_app_data.map(|d| d.join("Programs").join("Ollama").join("ollama.exe"));
+    let on_path = path_var.into_iter().flat_map(std::env::split_paths).map(|d| d.join("ollama.exe"));
+    installed.into_iter().chain(on_path).find(|p| p.is_file())
+}
+
+fn exe() -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(p) = std::env::var_os("CUE_OLLAMA_EXE") {
+        return Some(p.into()); // live checks start a fake server here, never the real Ollama
+    }
+    find_exe(std::env::var_os("LOCALAPPDATA").map(PathBuf::from).as_deref(), std::env::var_os("PATH").as_deref())
+}
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const START_WAIT: Duration = Duration::from_secs(12);
+
+/// The `ollama serve` that Cue started, if any. Its Job Object ends it when Cue exits or crashes; an Ollama that was
+/// already running is never put in one, so Cue never stops anything it did not start.
+#[derive(Default)]
+pub struct Host {
+    started: tokio::sync::Mutex<Option<(Job, Child)>>,
+}
+
+impl Host {
+    /// Make sure something answers at `host_port` (a local address): start `ollama serve` hidden if it is installed
+    /// and not running, then wait for it. Calls are serialized, so two triggers never start two copies.
+    pub async fn ensure_running(&self, host_port: &str) -> Start {
+        let mut slot = self.started.lock().await;
+        if list_json(host_port).await.is_some() {
+            return Start::Up;
+        }
+        *slot = None; // not answering: forget a copy of ours that has since died
+        let Some(exe) = exe() else { return Start::NotInstalled };
+        let mut cmd = Command::new(exe);
+        cmd.arg("serve").env("OLLAMA_HOST", host_port);
+        cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        cmd.kill_on_drop(true).creation_flags(CREATE_NO_WINDOW);
+        let Ok(mut child) = cmd.spawn() else { return Start::Failed };
+        let Some(job) = child.raw_handle().and_then(|h| Job::new().ok().filter(|j| j.assign(h).is_ok())) else {
+            return Start::Failed; // dropping `child` kills it: better no server than one that outlives Cue
+        };
+        let up = tokio::time::timeout(START_WAIT, async {
+            while list_json(host_port).await.is_none() {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+        })
+        .await
+        .is_ok();
+        if up {
+            *slot = Some((job, child));
+            Start::Started
+        } else {
+            Start::Failed
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,5 +250,84 @@ mod tests {
         assert_eq!(parse_tags(&got, RAM_8)[0].name, "m:1b");
         let free = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().to_string(); // closed again
         assert!(list_json(&free).await.is_none());
+    }
+
+    #[test]
+    fn finds_ollama_in_its_install_folder_first_then_on_path() {
+        let root = std::env::temp_dir().join(format!("cue-ollama-find-{}", std::process::id()));
+        let app = root.join("Programs").join("Ollama");
+        let bin = root.join("bin");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        let path = std::env::join_paths([&bin]).unwrap();
+        assert_eq!(find_exe(Some(&root), Some(&path)), None);
+        std::fs::write(bin.join("ollama.exe"), b"").unwrap();
+        assert_eq!(find_exe(Some(&root), Some(&path)), Some(bin.join("ollama.exe")));
+        std::fs::write(app.join("ollama.exe"), b"").unwrap();
+        assert_eq!(find_exe(Some(&root), Some(&path)), Some(app.join("ollama.exe")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn a_running_ollama_is_not_started_again() {
+        use tokio::net::TcpListener;
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut s, _)) = l.accept().await else { return };
+                let mut b = [0u8; 512];
+                let _ = s.read(&mut b).await;
+                let _ = s.write_all(b"HTTP/1.0 200 OK\r\n\r\n{\"models\":[]}").await;
+            }
+        });
+        let host = Host::default();
+        assert_eq!(host.ensure_running(&addr).await, Start::Up);
+        assert!(host.started.lock().await.is_none(), "must not adopt a server it did not start");
+    }
+
+    /// Starts a real child process (a tiny stand-in for `ollama serve`, built with rustc) to check the whole path:
+    /// Cue starts it, asking again finds it up, and it ends with Cue's job object (here: when the host is dropped).
+    #[tokio::test]
+    async fn starts_its_own_server_and_ends_it_with_the_job() {
+        let dir = std::env::temp_dir().join(format!("cue-fake-ollama-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("fake.rs");
+        std::fs::write(
+            &src,
+            r#"use std::io::{Read, Write};
+fn main() {
+    let l = std::net::TcpListener::bind(std::env::var("OLLAMA_HOST").unwrap()).unwrap();
+    for s in l.incoming().flatten() {
+        let mut s = s;
+        let _ = s.read(&mut [0u8; 512]);
+        let _ = s.write_all(b"HTTP/1.0 200 OK\r\n\r\n{\"models\":[]}");
+    }
+}"#,
+        )
+        .unwrap();
+        let exe_path = dir.join("fake-ollama.exe");
+        let built = std::process::Command::new("rustc").arg(&src).arg("-o").arg(&exe_path).status().unwrap();
+        assert!(built.success());
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port(); // free now
+        let addr = format!("127.0.0.1:{port}");
+        std::env::set_var("CUE_OLLAMA_EXE", &exe_path);
+
+        let host = Host::default();
+        assert_eq!(host.ensure_running(&addr).await, Start::Started);
+        assert!(list_json(&addr).await.is_some());
+        assert_eq!(host.ensure_running(&addr).await, Start::Up, "a second call must not start another copy");
+
+        drop(host); // closes the job: the child must die with it
+        let mut gone = false;
+        for _ in 0..20 {
+            if list_json(&addr).await.is_none() {
+                gone = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(gone, "the server it started outlived the host");
     }
 }

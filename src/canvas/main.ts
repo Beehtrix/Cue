@@ -116,7 +116,7 @@ function drawGuide(p: Pt, bob = 0) {
   if (pinned && spot === lastSpot) return;
   pinned = true;
   lastSpot = spot;
-  cue.moveTo(x, y);
+  cue.moveTo(x, y, "", reduced);
 }
 /** No step: the comet goes back to following the cursor by itself. */
 function releaseGuide() {
@@ -124,7 +124,8 @@ function releaseGuide() {
   if (pinned) {
     pinned = false;
     lastSpot = "";
-    cue.release();
+    if (cursor) cue.release();
+    else cue.hide(); // nothing to return to: do not leave it at the target (or the desktop corner)
   }
 }
 
@@ -135,6 +136,7 @@ function drawBubble(show: boolean) {
   bubble.replaceChildren();
   const n = document.createElement("b");
   n.textContent = `${marker.step}/${marker.total}`;
+  n.style.color = GUIDE; // the step number takes the chosen comet color
   bubble.append(n, document.createTextNode(marker.instruction)); // text nodes only: the instruction may come from a model
   bubble.style.display = "block";
   const spot = bubbleSpot(b, bubble.offsetWidth, bubble.offsetHeight, window.innerWidth, window.innerHeight);

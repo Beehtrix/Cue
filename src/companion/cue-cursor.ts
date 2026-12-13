@@ -151,9 +151,9 @@ export function createCueCursor(opts: CueOptions = {}) {
       origin = { x: windowOrigin.x / devicePixelRatio, y: windowOrigin.y / devicePixelRatio };
     },
     /** Fly to a spot (world css px) and label it; the walkthrough canvas calls this every frame for the guide. */
-    moveTo(x: number, y: number, text = "") {
+    moveTo(x: number, y: number, text = "", snap = false) {
       pinned = { x, y };
-      if (!seen) {
+      if (!seen || snap) { // `snap`: appear at the spot at once (reduced motion)
         seen = true;
         Object.assign(pos, pinned);
         trail.forEach((p) => Object.assign(p, pinned));
@@ -162,6 +162,13 @@ export function createCueCursor(opts: CueOptions = {}) {
       label.textContent = text;
       label.classList.toggle("on", !!text);
       wake();
+    },
+    /** Hide the comet until the next `track` or `moveTo` (no cursor position is known to go back to). */
+    hide() {
+      pinned = null;
+      seen = false;
+      label.classList.remove("on");
+      el.style.visibility = "hidden";
     },
     release() {
       pinned = null;

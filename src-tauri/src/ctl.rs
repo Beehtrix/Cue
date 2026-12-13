@@ -269,13 +269,15 @@ pub struct LlmTarget {
     pub model: String,
     pub key: Option<String>,
     pub needs_key: bool,
+    /// The Ollama provider is chosen (Cue starts it when it is not running).
+    pub ollama: bool,
 }
 
 /// The key is read from Credential Manager here and travels only over the authenticated local socket. Debug builds can override
 /// the address and key with `CUE_LLM_BASE_URL` / `CUE_API_KEY`.
 pub fn llm_target(app: &AppHandle) -> LlmTarget {
     let r = app.state::<AppState>().llm.lock().unwrap().resolve();
-    let (mut base_url, model, needs_key) = (r.base_url.clone(), r.model.clone(), r.needs_key);
+    let (mut base_url, model, needs_key, ollama) = (r.base_url.clone(), r.model.clone(), r.needs_key, r.is_ollama());
     let mut key = cred::get(KEY_TARGET);
     #[cfg(debug_assertions)]
     {
@@ -286,7 +288,7 @@ pub fn llm_target(app: &AppHandle) -> LlmTarget {
             key = Some(k);
         }
     }
-    LlmTarget { base_url, model, key, needs_key }
+    LlmTarget { base_url, model, key, needs_key, ollama }
 }
 
 /// Ask the model for a text answer.
@@ -296,7 +298,7 @@ pub fn ask(app: &AppHandle, question: &str) {
         return;
     }
     let st = app.state::<AppState>();
-    let LlmTarget { base_url, model, key, needs_key } = llm_target(app);
+    let LlmTarget { base_url, model, key, needs_key, ollama } = llm_target(app);
     let transcript: Vec<serde_json::Value> = st
         .hud
         .lock()
@@ -328,7 +330,7 @@ pub fn ask(app: &AppHandle, question: &str) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         // A local Ollama that is not running is started first (see ollama.rs).
-        if let Some(addr) = crate::llm_presets::is_local(&base_url).then(|| crate::ollama::host_port(&base_url)).flatten() {
+        if let Some(addr) = ollama.then(|| crate::ollama::host_port(&base_url)).flatten() {
             let why = match app.state::<crate::ollama::Host>().ensure_running(&addr).await {
                 crate::ollama::Start::NotInstalled => Some("Ollama is not installed. Get it from ollama.com."),
                 crate::ollama::Start::Failed => Some("Ollama did not start. Open it yourself and ask again."),
@@ -338,6 +340,10 @@ pub fn ask(app: &AppHandle, question: &str) {
                 mutate(&app, |s| s.apply_answer(id, vec![], None, true, Some(why.into())));
                 return;
             }
+        }
+        // A newer question may have been asked while Ollama was starting: sending this one would cancel it in the sidecar.
+        if !app.state::<AppState>().hud.lock().unwrap().is_current_answer(id) {
+            return;
         }
         let payload = serde_json::json!({
             "request_id": id.to_string(), "question": question, "transcript": transcript,

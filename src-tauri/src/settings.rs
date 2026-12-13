@@ -85,6 +85,13 @@ pub struct Resolved {
     pub needs_key: bool,
 }
 
+impl Resolved {
+    /// Only the Ollama provider is started by Cue; a Custom service on localhost is left alone.
+    pub fn is_ollama(&self) -> bool {
+        self.provider == "ollama"
+    }
+}
+
 impl Llm {
     pub fn resolve(&self) -> Resolved {
         use crate::llm_presets::{find, is_local};
@@ -201,6 +208,14 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_ollama_provider_is_started_by_cue() {
+        let llm = |p: &str, url: &str| Llm { provider: Some(p.into()), base_url: url.into(), model: String::new() };
+        assert!(llm("ollama", "").resolve().is_ollama());
+        assert!(!llm("custom", "http://127.0.0.1:8080/v1").resolve().is_ollama(), "a local Custom service is not Ollama");
+        assert!(!llm("openai", "").resolve().is_ollama());
+    }
 
     #[test]
     fn empty_object_gives_defaults() {

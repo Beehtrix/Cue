@@ -144,6 +144,17 @@ fn exe() -> Option<PathBuf> {
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const START_WAIT: Duration = Duration::from_secs(12);
 
+/// Poll until something answers at `host_port`, at most `START_WAIT`.
+async fn wait_up(host_port: &str) -> bool {
+    tokio::time::timeout(START_WAIT, async {
+        while list_json(host_port).await.is_none() {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+    })
+    .await
+    .is_ok()
+}
+
 /// The `ollama serve` that Cue started, if any. Its Job Object ends it when Cue exits or crashes; an Ollama that was
 /// already running is never put in one, so Cue never stops anything it did not start.
 #[derive(Default)]
@@ -159,7 +170,13 @@ impl Host {
         if list_json(host_port).await.is_some() {
             return Start::Up;
         }
-        *slot = None; // not answering: forget a copy of ours that has since died
+        // Our own copy still running but slow to answer (busy loading or answering): wait for it, never kill it.
+        if let Some((_, child)) = slot.as_mut() {
+            if matches!(child.try_wait(), Ok(None)) {
+                return if wait_up(host_port).await { Start::Up } else { Start::Failed };
+            }
+        }
+        *slot = None; // not answering and gone: forget the dead copy
         let Some(exe) = exe() else { return Start::NotInstalled };
         let mut cmd = Command::new(exe);
         cmd.arg("serve").env("OLLAMA_HOST", host_port);
@@ -169,13 +186,7 @@ impl Host {
         let Some(job) = child.raw_handle().and_then(|h| Job::new().ok().filter(|j| j.assign(h).is_ok())) else {
             return Start::Failed; // dropping `child` kills it: better no server than one that outlives Cue
         };
-        let up = tokio::time::timeout(START_WAIT, async {
-            while list_json(host_port).await.is_none() {
-                tokio::time::sleep(Duration::from_millis(300)).await;
-            }
-        })
-        .await
-        .is_ok();
+        let up = wait_up(host_port).await;
         if up {
             *slot = Some((job, child));
             Start::Started

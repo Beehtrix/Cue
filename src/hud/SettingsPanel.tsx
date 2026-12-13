@@ -158,12 +158,14 @@ export function SettingsPanel({ companion, look }: { companion: boolean; look: C
   useEffect(() => flush, []); // closing Settings inside the pause must not lose the choice
   const [ol, setOl] = useState<OllamaView | null>(null);
   const [olBusy, setOlBusy] = useState(false); // asking Ollama (and starting it if it is not running) can take a few seconds
+  const olSeq = useRef(0);
   const refreshOl = () => {
+    const mine = ++olSeq.current; // only the newest request may show its result or clear the busy state
     setOlBusy(true);
     void invoke<OllamaView>("ollama_models")
-      .then(setOl)
-      .catch(() => setOl(null))
-      .finally(() => setOlBusy(false));
+      .then((r) => mine === olSeq.current && setOl(r))
+      .catch(() => mine === olSeq.current && setOl(null))
+      .finally(() => mine === olSeq.current && setOlBusy(false));
   };
 
   /** Refresh what Rust knows (key stored? defaults). Form fields are only filled on first load so a slow save cannot undo a newer choice. */

@@ -194,7 +194,7 @@ fn llm_save(app: AppHandle, provider: String, model: String, base_url: String) -
     let resolved = llm.resolve();
     *st.llm.lock().unwrap() = llm;
     // Choosing a local Ollama: have it running before the first question (a failure shows when the list or an answer is asked for).
-    if let Some(addr) = llm_presets::is_local(&resolved.base_url).then(|| ollama::host_port(&resolved.base_url)).flatten() {
+    if let Some(addr) = resolved.is_ollama().then(|| ollama::host_port(&resolved.base_url)).flatten() {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             app.state::<ollama::Host>().ensure_running(&addr).await;
@@ -226,10 +226,12 @@ async fn ollama_models(app: AppHandle) -> OllamaView {
     let ram = win32::sysinfo::total_ram_bytes();
     let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
     let addr = if llm_presets::is_local(&r.base_url) { ollama::host_port(&r.base_url) } else { None };
+    // The list is read from any local service, but only the Ollama provider is started.
+    let start_it = r.is_ollama();
     let (start, json) = match &addr {
         Some(a) => {
-            let start = app.state::<ollama::Host>().ensure_running(a).await;
-            (Some(start), ollama::list_json(a).await)
+            let start = if start_it { Some(app.state::<ollama::Host>().ensure_running(a).await) } else { None };
+            (start, ollama::list_json(a).await)
         }
         None => (None, None),
     };

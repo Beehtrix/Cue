@@ -6,17 +6,18 @@ export function act(name: string) {
   void invoke("hud_action", { name });
 }
 
-/** Quiet until hovered. Never takes keyboard focus, so clicking it cannot pull focus from the user's app. */
-export function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+/** Quiet until hovered. Never takes keyboard focus, so clicking it cannot pull focus from the user's app.
+ *  `tabbable` is only for the Settings panel, the one phase where the HUD is focusable. */
+export function IconButton({ label, onClick, children, tabbable = false }: { label: string; onClick: () => void; children: ReactNode; tabbable?: boolean }) {
   return (
     <button
       type="button"
-      tabIndex={-1}
+      tabIndex={tabbable ? 0 : -1}
       aria-label={label}
       title={label}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-white/35 transition-colors hover:bg-white/10 hover:text-white"
+      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-white/35 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-300"
     >
       {children}
     </button>

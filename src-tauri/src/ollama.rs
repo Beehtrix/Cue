@@ -97,10 +97,24 @@ pub fn is_model_name(s: &str) -> bool {
     !s.is_empty() && s.len() <= 80 && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '/' | '-'))
 }
 
+/// Connect to `host_port`, IPv4 first. `localhost` resolves to `::1` first on Windows, and Ollama listens only on
+/// `127.0.0.1`, so a plain connect stalls ~2 s on the dead `::1` before falling back (longer than our probe timeout,
+/// which made a running Ollama look stopped).
+async fn connect(host_port: &str) -> Option<TcpStream> {
+    let mut addrs: Vec<_> = tokio::net::lookup_host(host_port).await.ok()?.collect();
+    addrs.sort_by_key(|a| !a.is_ipv4());
+    for a in addrs {
+        if let Ok(s) = TcpStream::connect(a).await {
+            return Some(s);
+        }
+    }
+    None
+}
+
 /// `GET /api/tags` from `host_port`. None if Ollama is not reachable or answers something unexpected.
 pub async fn list_json(host_port: &str) -> Option<String> {
     let work = async {
-        let mut s = TcpStream::connect(host_port).await.ok()?;
+        let mut s = connect(host_port).await?;
         s.write_all(format!("GET /api/tags HTTP/1.0\r\nHost: {host_port}\r\nConnection: close\r\n\r\n").as_bytes()).await.ok()?;
         let mut buf = Vec::new();
         s.take(2_000_000).read_to_end(&mut buf).await.ok()?;
@@ -261,6 +275,23 @@ mod tests {
         assert_eq!(parse_tags(&got, RAM_8)[0].name, "m:1b");
         let free = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().to_string(); // closed again
         assert!(list_json(&free).await.is_none());
+    }
+
+    /// Ollama listens on 127.0.0.1 only; the default address says `localhost`, which Windows tries as `::1` first.
+    /// That used to stall past the probe timeout and make a running Ollama look stopped.
+    #[tokio::test]
+    async fn an_ipv4_only_server_is_found_quickly_through_localhost() {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let Ok((mut s, _)) = l.accept().await else { return };
+            let mut b = [0u8; 512];
+            let _ = s.read(&mut b).await;
+            let _ = s.write_all(b"HTTP/1.0 200 OK\r\n\r\n{\"models\":[]}").await;
+        });
+        let t = std::time::Instant::now();
+        assert!(list_json(&format!("localhost:{port}")).await.is_some());
+        assert!(t.elapsed() < Duration::from_millis(1000), "took {:?}", t.elapsed());
     }
 
     #[test]

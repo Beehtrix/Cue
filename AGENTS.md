@@ -25,6 +25,7 @@ Unit tests do not cover windows, hooks, audio or the sidecar. When you touch tho
 | Grounding | `run-m8c-checks.ps1`, `run-m8c-tutor-checks.ps1` |
 | Walkthrough planner | `run-m11-checks.ps1` |
 | Cursor companion | `run-m12-checks.ps1` |
+| Ask by voice (hold Ctrl+Alt) | `run-m13-checks.ps1` (presses the modifier keys: do not type while it runs) |
 
 Most need the embedded debug build first: `pnpm exec vite build; cd src-tauri; cargo build --features tauri/custom-protocol`. Each script's header says what else it needs. For UI changes also run `verify\shoot-hud.ps1` and look at the screenshots.
 

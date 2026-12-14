@@ -150,11 +150,13 @@ pub struct Settings {
     /// The small guide that rests beside the cursor and shows where to click during a walkthrough.
     pub companion: bool,
     pub companion_look: CompanionLook,
+    /// Hold right Ctrl + right Alt, speak, let go: the words are the question (microphone open only while held).
+    pub voice_ask: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { hotkeys: Hotkeys::default(), hud: HudLayout::default(), llm: Llm::default(), companion: true, companion_look: CompanionLook::default() }
+        Self { hotkeys: Hotkeys::default(), hud: HudLayout::default(), llm: Llm::default(), companion: true, companion_look: CompanionLook::default(), voice_ask: true }
     }
 }
 
@@ -213,6 +215,13 @@ mod tests {
         assert!(llm("ollama", "").resolve().is_ollama());
         assert!(!llm("custom", "http://127.0.0.1:8080/v1").resolve().is_ollama(), "a local Custom service is not Ollama");
         assert!(!llm("openai", "").resolve().is_ollama());
+    }
+
+    #[test]
+    fn voice_questions_are_on_by_default_and_can_be_switched_off() {
+        assert!(Settings::default().voice_ask);
+        assert!(Settings::parse("{}").0.voice_ask);
+        assert!(!Settings::parse(r#"{"voice_ask":false}"#).0.voice_ask);
     }
 
     #[test]

@@ -13,6 +13,7 @@ mod tray;
 mod tutor;
 mod tutorials;
 mod uia_match;
+mod voice;
 mod win32;
 mod windows;
 
@@ -343,6 +344,7 @@ pub fn run() {
             let (settings, settings_warning) = Settings::load(config_dir.clone());
             let mut hud = HudState::default();
             hud.companion = settings.companion;
+            hud.voice_ask = settings.voice_ask;
             hud.companion_look = settings.companion_look.clone().clamped();
             let (keymap, key_warnings) = Keymap::from_settings(&settings.hotkeys);
             let dpi_warning = (!win32::dpi::is_per_monitor_v2())
@@ -370,6 +372,7 @@ pub fn run() {
             windows::create_hud(&handle)?;
             tray::build(&handle)?;
             companion::start(&handle);
+            voice::start(&handle);
             windows::sync_canvas(&handle);
             win32::stealth::set_display_hook({
                 let app = handle.clone();

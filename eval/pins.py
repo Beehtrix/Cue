@@ -34,6 +34,7 @@ def verify(root: Path, expected: dict[str, str], names: list[str]) -> None:
         if not p.is_file():
             bad.append(f"{name}: missing")
         elif (got := sha256_of(p)) != expected[name]:
-            bad.append(f"{name}: SHA-256 {got} does not match the pinned {expected[name]}")
+            p.unlink()  # never leave a file that failed its check where a later run would take it for complete
+            bad.append(f"{name}: SHA-256 {got} does not match the pinned {expected[name]}; deleted")
     if bad:
-        raise ValueError("downloaded files do not match the pinned versions (delete them and download again):\n  " + "\n  ".join(bad))
+        raise ValueError("downloaded files do not match the pinned versions:\n  " + "\n  ".join(bad))

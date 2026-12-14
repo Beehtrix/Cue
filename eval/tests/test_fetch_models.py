@@ -67,6 +67,7 @@ def test_a_download_that_does_not_match_its_checksum_is_rejected(tmp_path):
     pins.verify(tmp_path, good, ["a.bin"])
     with pytest.raises(ValueError, match="a.bin: SHA-256"):
         pins.verify(tmp_path, {"a.bin": "0" * 64}, ["a.bin"])
+    assert not (tmp_path / "a.bin").exists(), "a rejected file must not stay where a rerun would accept it"
     with pytest.raises(ValueError, match="b.bin: missing"):
         pins.verify(tmp_path, {**good, "b.bin": "0" * 64}, ["b.bin"])
 

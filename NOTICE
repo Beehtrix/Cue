@@ -28,4 +28,5 @@ Runtime software shipped in the installer (licence texts: licenses/)
 The icon ranker (assets/icon-ranker/ranker.npz) is trained by this project. It is an adapted derivative of the Widget Captioning
 and Rico data above (CC BY 4.0): small residual adapters over the frozen CLIP encoders, trained on widget crops and their captions.
 
-Cue's own licence is not part of this notice yet.
+Cue itself is released under the MIT licence, Copyright (c) 2026 nazarli-shabnam. The full text is in the LICENSE file at the root of the
+repository.

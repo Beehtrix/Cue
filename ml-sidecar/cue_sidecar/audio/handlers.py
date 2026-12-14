@@ -34,7 +34,7 @@ def _build_sources(payload: dict[str, Any]):
 
 async def listen_start(session, payload: dict[str, Any]) -> dict[str, Any]:
     loop = asyncio.get_running_loop()
-    _stop(session)
+    await loop.run_in_executor(None, _stop, session)  # joins the old worker (up to 5 s): never on the event loop
     session.emit("audio_status", {"state": "loading"})
     engine = None
     try:

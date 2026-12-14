@@ -242,6 +242,40 @@ async def test_connection_close_stops_the_pipeline(url, tmp_path, monkeypatch):
     assert eng.closed
 
 
+async def test_listen_start_does_not_stall_the_event_loop_while_stopping_the_old_pipeline(monkeypatch):
+    import time
+
+    class SlowStop:
+        def stop(self):
+            time.sleep(0.6)  # stands in for joining the worker thread (up to 5 s) and closing the engine
+
+    class Session:
+        state = {"pipeline": SlowStop(), "hooked": True}
+        on_close: list = []
+
+        def emit(self, kind, payload):
+            pass
+
+    monkeypatch.setattr(handlers, "ENGINE_FACTORY", lambda: FakeEngine([[]]))
+    monkeypatch.setattr(handlers, "_build_sources", lambda payload: {})  # no sources: nothing to capture
+    gaps, stop = [], False
+
+    async def ticker():
+        last = time.monotonic()
+        while not stop:
+            await asyncio.sleep(0.02)
+            now = time.monotonic()
+            gaps.append(now - last)
+            last = now
+
+    t = asyncio.create_task(ticker())
+    await asyncio.sleep(0.1)
+    await handlers.listen_start(Session(), {})
+    stop = True
+    await t
+    assert max(gaps) < 0.3, f"the event loop was blocked for {max(gaps):.2f} s"
+
+
 async def ask_voice(ws, kind, rid, payload=None):
     await ws.send(json.dumps({"type": "request", "id": rid, "kind": kind, "payload": payload or {}}))
     async with asyncio.timeout(15):

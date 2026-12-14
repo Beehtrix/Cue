@@ -19,10 +19,11 @@ class Engine(Protocol):
 
 
 class MoonshineEngine:
-    """Moonshine streaming model (VAD and segmentation built in). Tiny by default: the medium model used ~97% of a
-    core on continuous speech, tiny ~29%."""
+    """Moonshine streaming model (VAD and segmentation built in). Small by default. On the same clean test speech
+    (8 spoken questions, 111 words) tiny missed 2 words (jargon such as "Kubernetes"), small and medium none; CPU while
+    audio is being fed, as a share of one core relative to real time: tiny ~0.28, small ~0.69, medium ~0.93."""
 
-    def __init__(self, arch: str = "TINY_STREAMING", update_interval: float = 1.0):
+    def __init__(self, arch: str = "SMALL_STREAMING", update_interval: float = 1.0):
         import moonshine_voice as mv  # lazy: heavy import and model download only when listening starts
 
         path, model_arch = mv.get_model_for_language("en", mv.ModelArch[arch])

@@ -79,7 +79,7 @@ Open the card (the chevron on the pill) and Cue asks the model about the newest 
 **Privacy:** the text of your question and the last few transcript lines are sent to the endpoint you configured, only when an answer is requested. Audio never leaves your machine. Nothing is stored by Cue.
 
 ## Live transcription
-The dot on the pill (or the tray item **Start / stop listening**) starts and stops it; it is off by default. Your microphone is labelled **Me** and what the speakers play (WASAPI loopback) is labelled **Remote**; the pill shows the latest line and the card shows the last few. A mic line that is only the speakers' sound re-heard by the mic is dropped. Speech is recognised on this machine by Moonshine (English, tiny streaming model, about 45 MB, downloaded on first use). Audio is never written to disk; only text reaches the app, and the transcript is cleared when you start a new session.
+The dot on the pill (or the tray item **Start / stop listening**) starts and stops it; it is off by default. Your microphone is labelled **Me** and what the speakers play (WASAPI loopback) is labelled **Remote**; the pill shows the latest line and the card shows the last few. A mic line that is only the speakers' sound re-heard by the mic is dropped. Speech is recognised on this machine by Moonshine (English, small streaming model, about 140 MB, downloaded on first use). Audio is never written to disk; only text reaches the app, and the transcript is cleared when you start a new session.
 
 Debug builds can play a wav file instead of the devices: `CUE_AUDIO_FILE=<wav>` with `CUE_AUTOLISTEN=1` (and `CUE_AUDIO_CHANNEL=me|remote`).
 

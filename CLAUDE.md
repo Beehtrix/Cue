@@ -15,8 +15,8 @@ Topology: `React <-(Tauri commands/events)-> Rust <-(WebSocket)-> Python sidecar
 - **`/src-tauri` (Rust + Tauri v2) — hub:** windows (`hud`, lazy per-monitor `canvas`), hotkeys (`Ctrl+Space` show/hide HUD; card and Quick Type are HUD buttons), sidecar lifecycle (Job Object, `KILL_ON_JOB_CLOSE`), screenshot capture, tutor state + hit-testing (`tutor.rs` pure logic, `runner.rs` session/consumer thread, `tutorials.rs` loading).
 - **`/src` (React + TS + Tailwind):** HUD (Transcript / Hints / Tutor card) and SVG canvas renderer. Renderer only; no verification logic.
 - **`/ml-sidecar` (Python):** WS on `127.0.0.1`, **ephemeral port + per-launch token** from Rust; binary frames for images/audio.
-  - Ear: Silero VAD -> `moonshine-voice` (primary, English), `faster-whisper` fallback; echo-gate mic vs loopback.
-  - Eyes: UIA first (Rust), else Florence-2-base ONNX INT8. Qwen2.5-VL-3B = v2 optional.
+  - Ear: `moonshine-voice` (English, small-streaming model with its built-in VAD); echo-gate mic vs loopback.
+  - Eyes: UIA first (Rust), else the hybrid grounding in `eval/methods/hybrid.py`: OCR text match, then the icon_detect_v3 detector + rules, ranked by CLIP and the icon ranker. Florence-2 is an eval-only baseline (`eval/methods/florence.py`). Qwen2.5-VL-3B = v2 optional.
   - Brain: one OpenAI-compatible client, configurable `base_url` (cloud default, Ollama opt-in). Planner emits schema-validated step JSON.
 - **`/protocol`:** `*.schema.json` is the single source of truth; generate TS + Pydantic types. Edit schema first.
 - **`/notebooks`:** Colab fine-tune/export. **`/eval`:** grounding harness (click-in-bbox accuracy + CPU latency), audio WER set.

@@ -105,6 +105,11 @@ Tuning knobs: `CUE_OCR_THREADS`, `CUE_OCR_MAX_SIDE`, `CUE_FLORENCE_SIZE`, `CUE_F
 `collect.ps1` refuses to run while a Notepad or Settings window is already open, because it screenshots and closes the windows it opens.
 
 ## Done
+- **M13** ask by voice: hold right Ctrl + right Alt, speak, release; the text goes to the answer or the walkthrough planner.
+- **M12** cursor companion: a comet beside the real cursor, which also becomes the walkthrough guide on the click-through canvas.
+- **M11** walkthrough planner: "walk me through ..." asks the model for click and hotkey steps from the front app's control labels, then runs them as a tutorial.
+- **M10** installer: per-user NSIS setup with the packaged sidecar, runtime weights and licence texts.
+- **M6-M9** UI grounding and tutorial overlay: UI Automation first, else OCR + icon detector + CLIP ranker (Florence-2 was evaluated and is not shipped); a tutorial step can target a control by name (`find`) and the ring follows a moved window.
 - **M5** LLM answers: streaming bullets/code in the card from any OpenAI-compatible endpoint, key in Credential Manager, newest question wins. 11 live checks pass against a local fake model server (first bullets about 300 ms after asking with an instant server).
 - **M4** live transcription: mic ("Me") and speakers ("Remote") through Moonshine, echo gate, transcript on the pill and card. 11 live checks pass (about 100 MB private memory, 3-4% of a core idle, about 20-30% of a core on continuous speech).
 - **M3** sidecar skeleton: authenticated local WebSocket, schema-first protocol, cancel-older requests, Job Object lifetime, supervised restart, PyInstaller `--onedir` build.
@@ -114,4 +119,3 @@ Tuning knobs: `CUE_OCR_THREADS`, `CUE_OCR_MAX_SIDE`, `CUE_FLORENCE_SIZE`, `CUE_F
 
 ## To do
 - Manual checks: OBS, Zoom/Teams, other display scales, mixed-DPI, sleep/resume, monitor plug/unplug, 3 repeat RAM runs on a release build.
-- M6-M8 UI grounding model (UIA first, fine-tuned Florence-2), M9 tutorial-to-overlay, M10 packaging.

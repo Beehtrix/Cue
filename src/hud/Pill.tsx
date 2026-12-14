@@ -7,7 +7,11 @@ export function Pill({ s }: { s: HudState }) {
       <ListenButton listening={s.listening} />
       {s.voice !== "off" ? (
         <span className="min-w-0 flex-1 truncate px-1 text-[13px] text-indigo-200">
-          {s.voice === "listening" ? "Listening… let go of right Ctrl+Alt when you are done" : "Got it, working it out…"}
+          {s.voice === "working"
+            ? "Got it, working it out…"
+            : s.voiceLeft !== null
+              ? `Listening… stops by itself in ${s.voiceLeft} s`
+              : "Listening… let go of right Ctrl+Alt when you are done"}
         </span>
       ) : s.tutor ? (
         <span className="min-w-0 flex-1 truncate px-1 text-[13px] text-white/90">

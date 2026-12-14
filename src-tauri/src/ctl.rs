@@ -167,6 +167,9 @@ pub fn audio_event(app: &AppHandle, kind: &str, p: &serde_json::Value) {
             #[cfg(debug_assertions)]
             eprintln!("[cue] audio {state}");
             mutate(app, |s| s.apply_audio(state, p["message"].as_str()));
+            if let (Some(note), "listening") = (p["message"].as_str(), state) {
+                flash(app, note); // e.g. capture was restarted on a new device
+            }
         }
         _ => {}
     }

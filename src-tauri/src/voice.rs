@@ -1,6 +1,6 @@
 //! Ask by voice: hold right Ctrl + right Alt, speak, let go. The microphone is open only while the keys are held; the
 //! sidecar turns what was said into text and the text is asked like a typed question. Nothing is stored and the text
-//! is never logged. The key watching lives in `win32/ptt.rs`.
+//! is never logged. The key watching lives in `win32/ptt.rs`; a hold ends by itself after `ptt::MAX_HOLD_MS`.
 use crate::ctl::{self, mutate, AppState};
 use crate::hud::Voice;
 use crate::sidecar::{Handle, Reply};
@@ -42,6 +42,7 @@ pub fn start(app: &AppHandle) {
                     ctl::flash(&a, "Still working on your last question");
                 }
                 Event::Down => opened = down(&a).await,
+                Event::Left(secs) => set_left(&a, secs),
                 Event::Up { held_ms } => {
                     if !std::mem::take(&mut opened) {
                         set_voice(&a, if busy.load(Ordering::SeqCst) { Voice::Working } else { Voice::Off });
@@ -63,8 +64,22 @@ pub fn start(app: &AppHandle) {
 
 fn set_voice(app: &AppHandle, v: Voice) {
     mutate(app, |s| {
-        let changed = s.voice != v;
+        let changed = s.voice != v || (v != Voice::Listening && s.voice_left.is_some());
         s.voice = v;
+        if v != Voice::Listening {
+            s.voice_left = None;
+        }
+        changed
+    });
+}
+
+/// The hold is about to hit its cap: the pill shows the seconds left.
+fn set_left(app: &AppHandle, secs: u32) {
+    mutate(app, |s| {
+        let changed = s.voice == Voice::Listening && s.voice_left != Some(secs);
+        if changed {
+            s.voice_left = Some(secs);
+        }
         changed
     });
 }

@@ -7,12 +7,15 @@ from collections.abc import Callable
 
 import numpy as np
 
+from .capture import AudioError
 from .engine import Engine, Stream
 from .gate import EchoGate
 from .types import Source
 
 Emit = Callable[[str, dict], None]
 FEED_TICK_S = 0.06  # audio is handed to the engine in ~60 ms batches
+WATCH_S = 3.0  # how often device sources are asked whether their device went away or changed
+MAX_DEAD_RESTARTS = 3  # restarts in a row that brought no audio before capture is given up
 
 
 class Pipeline:
@@ -23,7 +26,10 @@ class Pipeline:
         self._streams: dict[str, Stream] = {}
         self._gate = EchoGate()
         self._stop = threading.Event()
+        self._lock = threading.Lock()  # a restart never races stop()
+        self._error: str | None = None  # set by the watchdog; the worker (sole owner of the streams) reports it
         self._thread: threading.Thread | None = None
+        self._watcher: threading.Thread | None = None
         self._t0 = time.monotonic()
 
     def _on_line(self, channel: str, line_id: int, text: str, final: bool) -> None:
@@ -49,10 +55,36 @@ class Pipeline:
             raise
         self._t0 = time.monotonic()
         # announced before the worker starts so a short file cannot report "stopped" first
-        self.emit("audio_status", {"state": "listening", "mic": self.sources["me"].name if "me" in self.sources else "",
-                                   "loopback": self.sources["remote"].name if "remote" in self.sources else ""})
+        self.emit("audio_status", self._status())
         self._thread = threading.Thread(target=self._work, name="asr", daemon=True)
         self._thread.start()
+        self._watcher = threading.Thread(target=self._watch, name="audio-watch", daemon=True)
+        self._watcher.start()
+
+    def _status(self, **extra) -> dict:
+        return {"state": "listening", "mic": self.sources["me"].name if "me" in self.sources else "",
+                "loopback": self.sources["remote"].name if "remote" in self.sources else "", **extra}
+
+    def _watch(self) -> None:
+        """Reopen a device that was unplugged or is no longer the default, and give up when that brings no audio."""
+        dead = {ch: 0 for ch in self.sources}
+        while not self._stop.wait(WATCH_S):
+            for ch, src in self.sources.items():
+                if not getattr(src, "needs_restart", lambda: False)():
+                    continue
+                dead[ch] = 0 if src.heard else dead[ch] + 1
+                with self._lock:
+                    if self._stop.is_set():
+                        return
+                    try:
+                        if dead[ch] >= MAX_DEAD_RESTARTS:
+                            raise AudioError("No audio from the " + ("microphone" if ch == "me" else "speakers"))
+                        src.restart()
+                    except Exception as e:
+                        self._error = str(e) if isinstance(e, AudioError) else f"Audio device failed: {e}"
+                        self._stop.set()
+                        return
+                self.emit("audio_status", self._status(message="Audio device changed, capture restarted"))
 
     def _work(self) -> None:
         try:
@@ -60,6 +92,9 @@ class Pipeline:
         except Exception as e:
             # The engine failed: stop capture (nothing drains the queues any more), close the streams and tell the user.
             self._fail(f"Speech engine failed: {e}")
+            return
+        if self._error:
+            self._fail(self._error)
             return
         self._close_streams()
         self.emit("audio_status", {"state": "stopped"})
@@ -103,9 +138,11 @@ class Pipeline:
         self._streams.clear()
 
     def stop(self) -> None:
-        for src in self.sources.values():
-            src.stop()
-        self._stop.set()
-        if self._thread:
-            self._thread.join(timeout=5)
+        with self._lock:
+            self._stop.set()
+            for src in self.sources.values():
+                src.stop()
+        for t in (self._thread, self._watcher):
+            if t:
+                t.join(timeout=5)
         self.engine.close()

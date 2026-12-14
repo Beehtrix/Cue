@@ -10,6 +10,8 @@ from .resample import to_16k_mono
 
 Put = Callable[[np.ndarray], None]
 
+STALL_S = 5.0  # a microphone delivers audio (silence included) all the time: this long with none means the device is gone
+
 
 class AudioError(Exception):
     """A device is missing or cannot be opened; the message is shown to the user."""
@@ -24,27 +26,39 @@ class DeviceSource:
         self.kind = kind
         self.name = ""
         self.done = threading.Event()  # never set: devices run until stopped
+        self.heard = False  # any audio since the last start (a silent loopback is normal; a silent mic is not)
+        self._last_audio = 0.0
+        self._put: Put | None = None
         self._pa = None
         self._stream = None
+
+    def _pick(self, p, pa) -> dict:
+        """The device `start` would open now: the current default input, or the loopback of the default speakers."""
+        api = p.get_host_api_info_by_type(pa.paWASAPI)
+        if self.kind == "mic":
+            return p.get_device_info_by_index(api["defaultInputDevice"])
+        out = p.get_device_info_by_index(api["defaultOutputDevice"])
+        dev = next((d for d in p.get_loopback_device_info_generator() if out["name"] in d["name"]), None)
+        if dev is None:
+            raise AudioError("No loopback device for the default speakers")
+        return dev
 
     def start(self, put: Put) -> None:
         import pyaudiowpatch as pa
 
+        self._put = put
+        self.heard = False
+        self._last_audio = time.monotonic()
         self._pa = p = pa.PyAudio()
         try:
-            api = p.get_host_api_info_by_type(pa.paWASAPI)
-            if self.kind == "mic":
-                dev = p.get_device_info_by_index(api["defaultInputDevice"])
-            else:
-                out = p.get_device_info_by_index(api["defaultOutputDevice"])
-                dev = next((d for d in p.get_loopback_device_info_generator() if out["name"] in d["name"]), None)
-                if dev is None:
-                    raise AudioError("No loopback device for the default speakers")
+            dev = self._pick(p, pa)
             channels, rate = int(dev["maxInputChannels"]), int(dev["defaultSampleRate"])
             if channels < 1:
                 raise AudioError(f"{self.kind} device has no input channels")
 
             def cb(data, frames, t, status):
+                self._last_audio = time.monotonic()
+                self.heard = True
                 put(to_16k_mono(data, channels, rate))
                 return (None, pa.paContinue)
 
@@ -64,6 +78,28 @@ class DeviceSource:
         except Exception as e:
             self.stop()
             raise AudioError(f"Cannot open {self.kind}: {e}") from e
+
+    def needs_restart(self) -> bool:
+        """The device went away (a mic that stopped delivering) or Windows now defaults to a different one."""
+        if self.kind == "mic" and time.monotonic() - self._last_audio > STALL_S:
+            return True
+        import pyaudiowpatch as pa
+
+        p = None
+        try:
+            p = pa.PyAudio()
+            return self._pick(p, pa)["name"] != self.name
+        except Exception:
+            return False  # no device to compare with: the stall check above covers a mic that vanished
+        finally:
+            if p is not None:
+                p.terminate()
+
+    def restart(self) -> None:
+        """Close the device and open whatever is the default now."""
+        assert self._put is not None
+        self.stop()
+        self.start(self._put)
 
     def stop(self) -> None:
         if self._stream is not None:

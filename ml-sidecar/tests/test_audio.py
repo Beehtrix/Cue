@@ -286,6 +286,27 @@ async def test_voice_second_start_replaces_the_first_and_close_frees_the_engine(
     assert eng.closed and eng.opened == 2
 
 
+async def test_voice_stop_reports_an_error_when_the_model_is_still_loading(url, tmp_path, monkeypatch):
+    from cue_sidecar.audio import voice as voice_mod
+
+    wav = tmp_path / "q.wav"
+    write_wav(wav, np.zeros(16000, dtype=np.float32))
+    gate = threading.Event()
+
+    def slow_engine():
+        gate.wait(10)  # the first use: the model is still loading when the user lets go
+        return FakeEngine([[(1, "late words", True)]])
+
+    monkeypatch.setattr(handlers, "ENGINE_FACTORY", slow_engine)
+    monkeypatch.setattr(voice_mod, "FINISH_TIMEOUT_S", 0.3)
+    ws = await authed(url)
+    await ask_voice(ws, "voice_start", "a", {"file": str(wav), "realtime": False})
+    r = await ask_voice(ws, "voice_stop", "b")
+    assert r["type"] == "error" and "loading" in r["message"], r  # never an empty "nothing heard" result
+    gate.set()
+    await ws.close()
+
+
 async def test_voice_with_a_missing_file_reports_an_error(url, monkeypatch):
     monkeypatch.setattr(handlers, "ENGINE_FACTORY", lambda: FakeEngine([[]]))
     ws = await authed(url)

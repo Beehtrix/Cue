@@ -11,6 +11,7 @@ from . import handlers as h
 from .capture import AudioError, DeviceSource, WavSource
 
 FEED_TICK_S = 0.06
+FINISH_TIMEOUT_S = 30  # how long `voice_stop` waits for the engine (first use includes loading the model)
 
 
 class Voice:
@@ -61,7 +62,9 @@ class Voice:
         """Close the mic, let the engine finish what was heard and return it as one text."""
         self._source.stop()
         self._ended.set()
-        self._thread.join(timeout=30)
+        self._thread.join(timeout=FINISH_TIMEOUT_S)
+        if self._thread.is_alive():  # first use can load the model for a long time; never answer "nothing heard" then
+            raise AudioError("The speech model is still loading. Try again in a moment.")
         if self._error:
             raise AudioError(self._error)
         return " ".join(t.strip() for t in self._lines.values() if t.strip())

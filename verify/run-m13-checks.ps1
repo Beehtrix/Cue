@@ -27,10 +27,7 @@ public static class Keys {
 $LCTRL = 0xA2; $LALT = 0xA4; $RCTRL = 0xA3; $RALT = 0xA5
 function Hold($ms, [byte[]]$keys = @($RCTRL, $RALT)) { foreach ($k in $keys) { [Keys]::Down($k) }; Start-Sleep -Milliseconds $ms; foreach ($k in $keys) { [Keys]::Up($k) } }
 
-$fake = Start-Process -FilePath $py -ArgumentList @('tests\fake_llm.py') -WorkingDirectory $sidecarDir -PassThru -RedirectStandardOutput (Join-Path $OutDir 'fake.out') -WindowStyle Hidden
-$port = $null
-foreach ($i in 1..50) { $t = Get-Content -Raw (Join-Path $OutDir 'fake.out') -ErrorAction SilentlyContinue; if ($t -match '"port":\s*(\d+)') { $port = $Matches[1]; break }; Start-Sleep -Milliseconds 100 }
-if (-not $port) { throw 'fake model server did not start' }
+$fake = $null; $port = $null; $started = @()   # only what this script starts is stopped at the end
 
 function Start-Cue($voiceAsk) {
   $cfg = Join-Path $OutDir 'config'; Remove-Item -Recurse -Force $cfg -ErrorAction SilentlyContinue; New-Item -ItemType Directory $cfg | Out-Null
@@ -39,10 +36,14 @@ function Start-Cue($voiceAsk) {
   $env:CUE_CONFIG_DIR = $cfg; $env:CUE_VOICE_FILE = $wav; $env:CUE_LLM_BASE_URL = "http://127.0.0.1:$port/v1"; $env:CUE_API_KEY = 'sk-good'
   $p = Start-Process -FilePath $Exe -PassThru -RedirectStandardError $log -RedirectStandardOutput (Join-Path $OutDir 'out.log') -WindowStyle Hidden
   Remove-Item Env:CUE_CONFIG_DIR, Env:CUE_VOICE_FILE, Env:CUE_LLM_BASE_URL, Env:CUE_API_KEY
+  $script:started += $p
   $p
 }
 
 try {
+  $fake = Start-Process -FilePath $py -ArgumentList @('tests\fake_llm.py') -WorkingDirectory $sidecarDir -PassThru -RedirectStandardOutput (Join-Path $OutDir 'fake.out') -WindowStyle Hidden
+  foreach ($i in 1..50) { $t = Get-Content -Raw (Join-Path $OutDir 'fake.out') -ErrorAction SilentlyContinue; if ($t -match '"port":\s*(\d+)') { $port = $Matches[1]; break }; Start-Sleep -Milliseconds 100 }
+  if (-not $port) { throw 'fake model server did not start' }
   $c = Start-Cue 'true'
   Check 'cue starts' (Wait-Log 'sidecar ready' 60)
   Start-Sleep -Seconds 1
@@ -80,8 +81,8 @@ try {
   Start-Sleep -Seconds 2
   Check 'switched off: holding Ctrl+Alt does nothing' (-not ((Get-Content -Raw $log) -match 'voice down'))
 } finally {
-  Get-Process cue -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Kill() } catch {} }
-  foreach ($k in @($LCTRL, $LALT, $RALT)) { [Keys]::Up($k) }
+  foreach ($p in $started) { try { if (-not $p.HasExited) { $p.Kill() } } catch {} }
+  foreach ($k in @($LCTRL, $LALT, $RCTRL, $RALT)) { [Keys]::Up($k) }
   if ($fake -and -not $fake.HasExited) { $fake.Kill() }
 }
 $bad = @($results | Where-Object { -not $_.Ok }).Count

@@ -2,7 +2,7 @@
 
 These are the licence texts of third-party software and model weights that ship with Cue's installer, copied unchanged from the
 upstream projects or from the installed package metadata. `NOTICE` (in the install folder and the repository root) explains what is
-used for what and lists changes. Cue's own licence is not covered here.
+used for what and lists changes. Cue's own licence (MIT) is in `LICENSE` at the repository root.
 
 ## Model weights (`weights/`)
 

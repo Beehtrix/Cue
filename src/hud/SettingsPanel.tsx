@@ -303,7 +303,7 @@ export function SettingsPanel({ companion, voiceAsk, look }: { companion: boolea
       <div className="flex items-center gap-3 text-[12px] text-white/60">
         <span className="flex-1">
           Ask by voice
-          <span className="block text-[11px] text-white/40">Hold left Ctrl + left Alt, say your question, let go. The microphone is open only while you hold.</span>
+          <span className="block text-[11px] text-white/40">Hold right Ctrl + right Alt, say your question, let go. The microphone is open only while you hold.</span>
         </span>
         <button
           type="button"

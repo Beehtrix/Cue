@@ -25,7 +25,7 @@ pnpm tauri dev
 
 A pill appears at the top of the screen. Hover it to see its buttons: start listening, ask a question, show the answer, and open **Settings**. `Ctrl+Space` hides or shows it.
 
-**Ask by voice:** hold left `Ctrl` + left `Alt`, say your question, let go. The words are asked like a typed question and the answer appears on the card. The microphone is open only while you hold the keys, and nothing is recorded. You can switch this off in **Settings**.
+**Ask by voice:** hold right `Ctrl` + right `Alt`, say your question, let go. The words are asked like a typed question and the answer appears on the card. The microphone is open only while you hold the keys, and nothing is recorded. You can switch this off in **Settings**.
 
 **Pick an AI.** Open Settings, choose a provider and paste your API key. Google Gemini (has a free tier), OpenAI, OpenRouter and Groq are built in. For a fully local setup choose **Ollama (Local)**: it needs no key and nothing leaves your machine, though small local models give weaker answers.
 

@@ -1,4 +1,4 @@
-# M13 live check: ask by voice (hold left Ctrl + left Alt, speak, let go). Run with:
+# M13 live check: ask by voice (hold right Ctrl + right Alt, speak, let go). Run with:
 #   powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\run-m13-checks.ps1
 # Needs the embedded debug build:  pnpm exec vite build; cd src-tauri; cargo build --features tauri/custom-protocol
 # No microphone, key or network: a wav plays instead of the mic (debug-only CUE_VOICE_FILE) and a local fake model server
@@ -24,8 +24,8 @@ public static class Keys {
   public static void Up(byte vk) { keybd_event(vk, 0, 2, UIntPtr.Zero); }
 }
 '@
-$LCTRL = 0xA2; $LALT = 0xA4; $RALT = 0xA5
-function Hold($ms, [byte[]]$keys = @($LCTRL, $LALT)) { foreach ($k in $keys) { [Keys]::Down($k) }; Start-Sleep -Milliseconds $ms; foreach ($k in $keys) { [Keys]::Up($k) } }
+$LCTRL = 0xA2; $LALT = 0xA4; $RCTRL = 0xA3; $RALT = 0xA5
+function Hold($ms, [byte[]]$keys = @($RCTRL, $RALT)) { foreach ($k in $keys) { [Keys]::Down($k) }; Start-Sleep -Milliseconds $ms; foreach ($k in $keys) { [Keys]::Up($k) } }
 
 $fake = Start-Process -FilePath $py -ArgumentList @('tests\fake_llm.py') -WorkingDirectory $sidecarDir -PassThru -RedirectStandardOutput (Join-Path $OutDir 'fake.out') -WindowStyle Hidden
 $port = $null
@@ -51,10 +51,10 @@ try {
   Start-Sleep -Seconds 1
   Check 'a quick tap does not listen' (-not ((Get-Content -Raw $log) -match 'voice down'))
 
-  Hold 150 @($LCTRL, $RALT)   # left Ctrl + right Alt is what AltGr sends
-  Hold 900 @($LCTRL, $RALT)
+  Hold 900 @($LCTRL, $RALT)   # left Ctrl + right Alt is what AltGr sends
+  Hold 900 @($LCTRL, $LALT)   # the left pair is not the gesture
   Start-Sleep -Seconds 1
-  Check 'AltGr (left Ctrl + right Alt) does not listen' (-not ((Get-Content -Raw $log) -match 'voice down'))
+  Check 'AltGr and the left Ctrl+Alt do not listen' (-not ((Get-Content -Raw $log) -match 'voice down'))
 
   Hold 6000
   Check 'holding Ctrl+Alt starts listening' (Wait-Log 'voice down' 5)

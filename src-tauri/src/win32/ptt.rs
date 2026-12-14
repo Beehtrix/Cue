@@ -1,21 +1,20 @@
-//! Push-to-talk detection: is left Ctrl + left Alt held? Polled with `GetAsyncKeyState` on three modifier keys only,
-//! so there is no keyboard hook and no other key is ever read or stored. Right Alt is watched only to rule out AltGr
-//! (Windows reports AltGr as left Ctrl + right Alt), so typing with AltGr never counts.
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LCONTROL, VK_LMENU, VK_RMENU};
+//! Push-to-talk detection: is right Ctrl + right Alt held? Polled with `GetAsyncKeyState` on those two modifier keys
+//! only, so there is no keyboard hook and no other key is ever read or stored. The left keys are never read, and
+//! AltGr (Windows reports it as left Ctrl + right Alt) has no right Ctrl, so typing with AltGr never counts.
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_RCONTROL, VK_RMENU};
 
 /// Held this long before it counts: a quick Ctrl+Alt+letter shortcut of another app never starts listening.
 pub const ARM_MS: u64 = 250;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Keys {
-    pub lctrl: bool,
-    pub lalt: bool,
-    pub ralt: bool,
+    pub ctrl: bool,
+    pub alt: bool,
 }
 
 pub fn read() -> Keys {
     let down = |vk: u16| unsafe { GetAsyncKeyState(vk as i32) } as u16 & 0x8000 != 0;
-    Keys { lctrl: down(VK_LCONTROL.0), lalt: down(VK_LMENU.0), ralt: down(VK_RMENU.0) }
+    Keys { ctrl: down(VK_RCONTROL.0), alt: down(VK_RMENU.0) }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,7 +34,7 @@ pub struct Ptt {
 
 impl Ptt {
     pub fn step(&mut self, now_ms: u64, keys: Keys, enabled: bool) -> Option<Event> {
-        let combo = enabled && keys.lctrl && keys.lalt && !keys.ralt;
+        let combo = enabled && keys.ctrl && keys.alt;
         if combo {
             let since = *self.since.get_or_insert(now_ms);
             if !self.active && now_ms.saturating_sub(since) >= ARM_MS {
@@ -56,8 +55,8 @@ impl Ptt {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const BOTH: Keys = Keys { lctrl: true, lalt: true, ralt: false };
-    const NONE: Keys = Keys { lctrl: false, lalt: false, ralt: false };
+    const BOTH: Keys = Keys { ctrl: true, alt: true };
+    const NONE: Keys = Keys { ctrl: false, alt: false };
 
     #[test]
     fn a_quick_tap_does_nothing() {
@@ -80,7 +79,7 @@ mod tests {
 
     #[test]
     fn letting_go_of_either_key_ends_it() {
-        for rest in [Keys { lctrl: true, ..NONE }, Keys { lalt: true, ..NONE }] {
+        for rest in [Keys { ctrl: true, ..NONE }, Keys { alt: true, ..NONE }] {
             let mut p = Ptt::default();
             p.step(0, BOTH, true);
             assert_eq!(p.step(ARM_MS, BOTH, true), Some(Event::Down));
@@ -89,14 +88,14 @@ mod tests {
     }
 
     #[test]
-    fn altgr_never_counts() {
-        let altgr = Keys { lctrl: true, lalt: false, ralt: true };
-        let mut p = Ptt::default();
-        for t in (0..2000).step_by(30) {
-            assert_eq!(p.step(t, altgr, true), None);
+    fn one_key_alone_never_counts() {
+        // AltGr is left Ctrl + right Alt: only the right Alt reaches us, without a right Ctrl.
+        for k in [Keys { alt: true, ..NONE }, Keys { ctrl: true, ..NONE }] {
+            let mut p = Ptt::default();
+            for t in (0..2000).step_by(30) {
+                assert_eq!(p.step(t, k, true), None);
+            }
         }
-        // left Alt together with AltGr's right Alt is not the chord either
-        assert_eq!(p.step(2100, Keys { lctrl: true, lalt: true, ralt: true }, true), None);
     }
 
     #[test]

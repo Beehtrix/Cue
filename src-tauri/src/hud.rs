@@ -13,7 +13,7 @@ pub enum Phase {
     Settings,
 }
 
-/// Asking by voice (hold Ctrl+Alt): listening to the question, then working out the words.
+/// Asking by voice (hold right Ctrl+Alt): listening to the question, then working out the words.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Voice {

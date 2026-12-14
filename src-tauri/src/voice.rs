@@ -1,4 +1,4 @@
-//! Ask by voice: hold left Ctrl + left Alt, speak, let go. The microphone is open only while the keys are held; the
+//! Ask by voice: hold right Ctrl + right Alt, speak, let go. The microphone is open only while the keys are held; the
 //! sidecar turns what was said into text and the text is asked like a typed question. Nothing is stored and the text
 //! is never logged. The key watching lives in `win32/ptt.rs`.
 use crate::ctl::{self, mutate, AppState};

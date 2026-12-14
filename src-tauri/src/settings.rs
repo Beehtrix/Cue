@@ -150,7 +150,7 @@ pub struct Settings {
     /// The small guide that rests beside the cursor and shows where to click during a walkthrough.
     pub companion: bool,
     pub companion_look: CompanionLook,
-    /// Hold left Ctrl + left Alt, speak, let go: the words are the question (microphone open only while held).
+    /// Hold right Ctrl + right Alt, speak, let go: the words are the question (microphone open only while held).
     pub voice_ask: bool,
 }
 

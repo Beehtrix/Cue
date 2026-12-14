@@ -15,7 +15,7 @@ export function Pill({ s }: { s: HudState }) {
         </span>
       ) : s.voice !== "off" ? (
         <span className="min-w-0 flex-1 truncate px-1 text-[13px] text-indigo-200">
-          {s.voice === "listening" ? "Listening… let go of Ctrl+Alt when you are done" : "Got it, working it out…"}
+          {s.voice === "listening" ? "Listening… let go of right Ctrl+Alt when you are done" : "Got it, working it out…"}
         </span>
       ) : s.toast ? (
         <span className="min-w-0 flex-1 truncate px-1 text-[13px] text-emerald-300">{s.toast}</span>

@@ -34,7 +34,7 @@ used for what and lists changes. Cue's own licence (MIT) is in `LICENSE` at the 
 | six | 1.17.0 | MIT |
 
 PyInstaller's bootloader (GPL-2.0-or-later with the bootloader exception, which permits use in non-GPL programs) also ships in the
-sidecar executable. Versions are those used for the build; a rebuild with different versions should refresh these files.
+sidecar executable. Versions are those pinned in `ml-sidecar/requirements.txt`; a rebuild with different versions should refresh these files.
 
 The OpenCV wheel contains an FFmpeg video-I/O library (LGPL). Cue never reads video, so the sidecar build removes that library
 (`ml-sidecar/build.ps1`); `LICENSE-3RD-PARTY.txt` is kept because the wheel's other binaries are covered by it.

@@ -1,0 +1,7 @@
+# Run time plus the tools for tests, the protocol generator and packaging. Pinned in requirements-dev.txt.
+-r requirements.in
+pytest
+pytest-asyncio
+datamodel-code-generator
+pyinstaller
+huggingface_hub

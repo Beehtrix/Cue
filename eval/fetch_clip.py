@@ -2,14 +2,15 @@
 
     ml-sidecar\\.venv\\Scripts\\python.exe -m eval.fetch_clip [--full]
 
+The revision is pinned and every file is checked against its SHA-256 (eval/pins.py).
 By default only what the runtime reads (the int8 text and vision models and the tokenizer). `--full` also fetches the 336 MB fp32
 vision model, used when CUE_CLIP_VISION=fp32.
 """
 import argparse
 
 from .paths import MODELS
-
-REPO = "Xenova/clip-vit-base-patch32"
+from .pins import CLIP_REPO as REPO
+from .pins import CLIP_REVISION, CLIP_SHA256, verify
 DEST = MODELS / "clip-vit-b32"
 RUNTIME = ["onnx/vision_model_int8.onnx", "onnx/text_model_int8.onnx", "tokenizer.json", "preprocessor_config.json", "config.json"]
 FULL = ["onnx/vision_model.onnx"]
@@ -22,7 +23,9 @@ def patterns(full: bool = False) -> list[str]:
 def fetch(full: bool = False):
     from huggingface_hub import snapshot_download
 
-    return snapshot_download(REPO, local_dir=DEST, allow_patterns=patterns(full))
+    path = snapshot_download(REPO, revision=CLIP_REVISION, local_dir=DEST, allow_patterns=patterns(full))
+    verify(DEST, CLIP_SHA256, patterns(full))
+    return path
 
 
 if __name__ == "__main__":

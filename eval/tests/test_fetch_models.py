@@ -46,3 +46,32 @@ def test_build_script_stages_exactly_the_required_files():
     text = (REPO / "ml-sidecar" / "build.ps1").read_text(encoding="utf-8")
     staged = set(re.findall(r"'([a-z0-9-]+\\[^']+)'", text.split("$weights = @(")[1].split(")")[0]))
     assert {f.replace("/", "\\") for fs in REQUIRED.values() for f in fs} == staged
+
+
+def test_every_clip_file_we_fetch_has_a_pinned_checksum():
+    from eval import pins
+
+    assert set(fetch_clip.patterns(full=True)) == set(pins.CLIP_SHA256)
+    assert len(pins.CLIP_REVISION) == 40 and all(len(h) == 64 for h in pins.CLIP_SHA256.values())
+
+
+def test_a_download_that_does_not_match_its_checksum_is_rejected(tmp_path):
+    import hashlib
+
+    import pytest
+
+    from eval import pins
+
+    (tmp_path / "a.bin").write_bytes(b"hello")
+    good = {"a.bin": hashlib.sha256(b"hello").hexdigest()}
+    pins.verify(tmp_path, good, ["a.bin"])
+    with pytest.raises(ValueError, match="a.bin: SHA-256"):
+        pins.verify(tmp_path, {"a.bin": "0" * 64}, ["a.bin"])
+    with pytest.raises(ValueError, match="b.bin: missing"):
+        pins.verify(tmp_path, {**good, "b.bin": "0" * 64}, ["b.bin"])
+
+
+def test_the_export_environment_is_pinned():
+    lines = (REPO / "notebooks" / "export-requirements.txt").read_text(encoding="utf-8").splitlines()
+    pkgs = [ln for ln in lines if ln and not ln.startswith("#")]
+    assert pkgs and all("==" in ln for ln in pkgs)

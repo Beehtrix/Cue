@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { CompanionLook, LlmView, OllamaModel, OllamaView } from "../shared/events";
 import { act, IconButton, Icons } from "./Chrome";
 
@@ -12,10 +12,103 @@ const MOTIONS = [
   { label: "Smooth", hz: 60 },
   { label: "Balanced", hz: 30 },
 ];
+/** The panel is the focusable phase, so every control is reachable with Tab; this makes the focused one visible. */
+const ring = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-300";
 const button =
-  "rounded-lg bg-white/10 px-3 py-1.5 text-[12px] font-medium text-white/90 hover:bg-white/20 disabled:opacity-40";
+  `${ring} rounded-lg bg-white/10 px-3 py-1.5 text-[12px] font-medium text-white/90 hover:bg-white/20 disabled:opacity-40`;
 
 const gb = (bytes: number) => `${(bytes / 1073741824).toFixed(1)} GB`;
+
+type Choice = { id: string; label: string; selected: boolean; content: ReactNode; className: string };
+
+/**
+ * A dropdown drawn inside the panel, not a native <select>: a native dropdown opens in its own window, which would not be
+ * hidden from screen capture like the rest of the HUD. Keyboard: Enter, Space or an arrow opens it on the chosen item; arrows,
+ * Home and End move; Enter or Space picks; Esc closes it (and keeps Settings open); Tab closes it and moves on.
+ */
+function Dropdown({ label, listLabel, current, choices, onPick, disabled = false, listClass = "" }: {
+  label: string;
+  listLabel: string;
+  current: ReactNode;
+  choices: Choice[];
+  onPick: (id: string) => void;
+  disabled?: boolean;
+  listClass?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const items = useRef<(HTMLButtonElement | null)[]>([]);
+  useEffect(() => {
+    if (open) items.current[Math.max(0, choices.findIndex((c) => c.selected))]?.focus();
+  }, [open]);
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
+  const onListKey = (e: React.KeyboardEvent) => {
+    const n = choices.length;
+    const at = items.current.findIndex((el) => el === document.activeElement);
+    const to = e.key === "ArrowDown" ? (at + 1) % n : e.key === "ArrowUp" ? (at - 1 + n) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
+    if (to >= 0) {
+      e.preventDefault();
+      items.current[to]?.focus();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation(); // the first Esc only closes the list; the panel's own Esc handler must not see it
+      close();
+    } else if (e.key === "Tab") {
+      close(); // focus is back on the trigger before the browser moves it on
+    }
+  };
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        aria-label={label}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        disabled={disabled}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => setOpen((o) => !o)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            setOpen(true);
+          }
+        }}
+        className={`${field} focus-visible:ring-2 focus-visible:ring-indigo-300/60 flex items-center justify-between text-left`}
+      >
+        {current}
+        <span className="text-white/40">{open ? "▴" : "▾"}</span>
+      </button>
+      {open && (
+        <div role="listbox" aria-label={listLabel} onKeyDown={onListKey} className={`flex flex-col overflow-hidden rounded-lg border border-white/15 bg-black/40 ${listClass}`}>
+          {choices.map((c, i) => (
+            <button
+              key={c.id}
+              ref={(el) => {
+                items.current[i] = el;
+              }}
+              type="button"
+              role="option"
+              aria-label={c.label}
+              aria-selected={c.selected}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                close();
+                onPick(c.id);
+              }}
+              className={`${c.className} outline-none hover:bg-white/10 focus-visible:bg-white/15`}
+            >
+              {c.content}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
 
 /** Row that copies `ollama pull <name>` (from Rust: the HUD never takes focus for the clipboard). */
 function PullRow({ name, hint }: { name: string; hint: string }) {
@@ -27,11 +120,10 @@ function PullRow({ name, hint }: { name: string; hint: string }) {
       </span>
       <button
         type="button"
-        tabIndex={-1}
         aria-label={`Copy command to download ${name}`}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => void invoke("ollama_copy_pull", { name }).then(() => setDone(true)).catch(() => {})}
-        className="rounded-lg bg-white/10 px-2 py-1 text-[11px] hover:bg-white/20"
+        className={`${ring} rounded-lg bg-white/10 px-2 py-1 text-[11px] hover:bg-white/20`}
       >
         {done ? "Copied" : "Copy command"}
       </button>
@@ -41,7 +133,6 @@ function PullRow({ name, hint }: { name: string; hint: string }) {
 
 /** Dropdown of the models installed in the user's own Ollama. No typing: pick one, or copy the command to get one. */
 function ModelPicker({ ol, value, onPick, onRefresh }: { ol: OllamaView; value: string; onPick: (name: string) => void; onRefresh: () => void }) {
-  const [open, setOpen] = useState(false);
   const installed = ol.models.find((m) => m.name === value || m.name === `${value}:latest`);
   const warn = (m: OllamaModel | undefined) =>
     m?.fit === "toobig"
@@ -53,49 +144,32 @@ function ModelPicker({ ol, value, onPick, onRefresh }: { ol: OllamaView; value: 
   return (
     <div className="flex flex-col gap-1 text-[12px] text-white/60">
       Model
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-label="Model"
-        aria-haspopup="listbox"
-        aria-expanded={open}
+      <Dropdown
+        label="Model"
+        listLabel="Installed models"
         disabled={!ol.running || ol.models.length === 0}
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => setOpen((o) => !o)}
-        className={`${field} flex items-center justify-between text-left`}
-      >
-        <span>{value || "No model chosen"}</span>
-        <span className="text-white/40">{open ? "▴" : "▾"}</span>
-      </button>
-      {open && (
-        <div role="listbox" aria-label="Installed models" className="flex max-h-40 flex-col overflow-y-auto rounded-lg border border-white/15 bg-black/40 no-scrollbar">
-          {ol.models.map((m) => (
-            <button
-              key={m.name}
-              type="button"
-              role="option"
-              tabIndex={-1}
-              aria-label={m.name}
-              aria-selected={m === installed}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                setOpen(false);
-                onPick(m.name);
-              }}
-              className={`flex justify-between gap-2 px-3 py-1.5 text-left text-[13px] hover:bg-white/10 ${m === installed ? "text-indigo-200" : "text-white/85"}`}
-            >
+        current={<span>{value || "No model chosen"}</span>}
+        listClass="max-h-40 overflow-y-auto no-scrollbar"
+        onPick={onPick}
+        choices={ol.models.map((m) => ({
+          id: m.name,
+          label: m.name,
+          selected: m === installed,
+          className: `flex justify-between gap-2 px-3 py-1.5 text-left text-[13px] ${m === installed ? "text-indigo-200" : "text-white/85"}`,
+          content: (
+            <>
               <span>{m.name}</span>
               <span className={m.fit === "ok" ? "text-white/40" : "text-amber-300"}>{gb(m.sizeBytes)}</span>
-            </button>
-          ))}
-        </div>
-      )}
+            </>
+          ),
+        }))}
+      />
       {!ol.running && (
         <div className="flex items-center gap-2">
           <p className="m-0 text-[11px] text-amber-300">
             {ol.start === "notInstalled" ? "Ollama is not installed on this computer. Get it from ollama.com." : "Ollama did not start. Open it yourself, then refresh."}
           </p>
-          <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={onRefresh} className="rounded border border-white/15 px-2 py-0.5 text-[11px] text-white/70 hover:bg-white/10">
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={onRefresh} className={`${ring} rounded border border-white/15 px-2 py-0.5 text-[11px] text-white/70 hover:bg-white/10`}>
             Refresh
           </button>
         </div>
@@ -131,7 +205,7 @@ export function SettingsPanel({ companion, voiceAsk, look }: { companion: boolea
   const [advanced, setAdvanced] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
   const [busy, setBusy] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
   const keyBox = useRef<HTMLInputElement>(null);
   // The look being edited. The sliders must follow the finger at once; Rust gets the value after a short pause.
   const [draft, setDraft] = useState(look);
@@ -185,6 +259,10 @@ export function SettingsPanel({ companion, voiceAsk, look }: { companion: boolea
   useEffect(() => {
     if (v) refreshOl();
   }, [v?.provider, v?.baseUrl, advanced]);
+  // Esc is handled on the root, so something inside must hold focus even when there is no text box (e.g. Ollama needs no key).
+  useEffect(() => {
+    if (v) root.current?.focus({ preventScroll: true });
+  }, [v === null]);
   useEffect(() => {
     if (v?.needsKey) keyBox.current?.focus();
   }, [v?.needsKey]);
@@ -228,57 +306,35 @@ export function SettingsPanel({ companion, voiceAsk, look }: { companion: boolea
 
   return (
     <div
-      className="cue-in flex max-h-[460px] flex-col gap-3 overflow-y-auto rounded-2xl border border-white/10 bg-[rgba(14,14,20,0.95)] p-4 no-scrollbar"
+      ref={root}
+      tabIndex={-1}
+      className="cue-in flex max-h-[460px] flex-col gap-3 overflow-y-auto rounded-2xl border border-white/10 bg-[rgba(14,14,20,0.95)] p-4 outline-none no-scrollbar"
       onKeyDown={(e) => {
         if (e.key === "Escape") act("settings");
       }}
     >
       <div className="flex items-center">
         <span className="flex-1 text-[14px] font-semibold text-white/90">Settings</span>
-        <IconButton label="Close settings" onClick={() => act("settings")}>
+        <IconButton tabbable label="Close settings" onClick={() => act("settings")}>
           {Icons.close}
         </IconButton>
       </div>
 
       <div className="flex flex-col gap-1 text-[12px] text-white/60">
         AI provider
-        {/* A list drawn inside the panel, not a native <select>: a native dropdown opens in its own window, which
-            would not be hidden from screen capture like the rest of the HUD. */}
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label="AI provider"
-          aria-haspopup="listbox"
-          aria-expanded={pickerOpen}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => setPickerOpen((o) => !o)}
-          className={`${field} flex items-center justify-between text-left`}
-        >
-          <span>{preset?.label ?? provider}</span>
-          <span className="text-white/40">{pickerOpen ? "▴" : "▾"}</span>
-        </button>
-        {pickerOpen && (
-          <div role="listbox" aria-label="Providers" className="flex flex-col overflow-hidden rounded-lg border border-white/15 bg-black/40">
-            {v.presets.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                role="option"
-                tabIndex={-1}
-                aria-label={p.label}
-                aria-selected={p.id === provider}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  setPickerOpen(false);
-                  onProvider(p.id);
-                }}
-                className={`px-3 py-1.5 text-left text-[13px] hover:bg-white/10 ${p.id === provider ? "text-indigo-200" : "text-white/85"}`}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-        )}
+        <Dropdown
+          label="AI provider"
+          listLabel="Providers"
+          current={<span>{preset?.label ?? provider}</span>}
+          onPick={onProvider}
+          choices={v.presets.map((p) => ({
+            id: p.id,
+            label: p.label,
+            selected: p.id === provider,
+            className: `px-3 py-1.5 text-left text-[13px] ${p.id === provider ? "text-indigo-200" : "text-white/85"}`,
+            content: p.label,
+          }))}
+        />
       </div>
 
       <div className="flex items-center gap-3 text-[12px] text-white/60">
@@ -291,10 +347,9 @@ export function SettingsPanel({ companion, voiceAsk, look }: { companion: boolea
           role="switch"
           aria-checked={companion}
           aria-label="Cursor companion"
-          tabIndex={-1}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => act("companion_toggle")}
-          className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${companion ? "bg-indigo-400" : "bg-white/20"}`}
+          className={`${ring} relative h-5 w-9 shrink-0 rounded-full transition-colors ${companion ? "bg-indigo-400" : "bg-white/20"}`}
         >
           <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${companion ? "left-[18px]" : "left-0.5"}`} />
         </button>
@@ -310,10 +365,9 @@ export function SettingsPanel({ companion, voiceAsk, look }: { companion: boolea
           role="switch"
           aria-checked={voiceAsk}
           aria-label="Ask by voice"
-          tabIndex={-1}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => act("voice_ask_toggle")}
-          className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${voiceAsk ? "bg-indigo-400" : "bg-white/20"}`}
+          className={`${ring} relative h-5 w-9 shrink-0 rounded-full transition-colors ${voiceAsk ? "bg-indigo-400" : "bg-white/20"}`}
         >
           <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${voiceAsk ? "left-[18px]" : "left-0.5"}`} />
         </button>
@@ -327,19 +381,18 @@ export function SettingsPanel({ companion, voiceAsk, look }: { companion: boolea
               <button
                 key={name}
                 type="button"
-                tabIndex={-1}
                 aria-label={name}
                 aria-pressed={draft.color === name}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => change({ color: name })}
                 style={{ background: hex }}
-                className={`h-5 w-5 rounded-full ${draft.color === name ? "ring-2 ring-white ring-offset-2 ring-offset-[#0e0e14]" : "opacity-70 hover:opacity-100"}`}
+                className={`${ring} h-5 w-5 rounded-full ${draft.color === name ? "ring-2 ring-white ring-offset-2 ring-offset-[#0e0e14]" : "opacity-70 hover:opacity-100"}`}
               />
             ))}
           </div>
           <label className="flex items-center gap-2">
             <span className="w-14">Size</span>
-            <input aria-label="Size" type="range" min={8} max={22} step={1} tabIndex={-1} className="flex-1" value={draft.size} onChange={(e) => change({ size: Number(e.target.value) })} />
+            <input aria-label="Size" type="range" min={8} max={22} step={1} className={`${ring} flex-1`} value={draft.size} onChange={(e) => change({ size: Number(e.target.value) })} />
             <span className="w-6 text-right tabular-nums">{draft.size}</span>
           </label>
           <div className="flex items-center gap-2">
@@ -348,11 +401,10 @@ export function SettingsPanel({ companion, voiceAsk, look }: { companion: boolea
               <button
                 key={m.label}
                 type="button"
-                tabIndex={-1}
                 aria-pressed={(draft.hz >= 60) === (m.hz >= 60)}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => change({ hz: m.hz })}
-                className={`rounded-lg px-2.5 py-1 ${(draft.hz >= 60) === (m.hz >= 60) ? "bg-indigo-400 text-white" : "bg-white/10 text-white/80 hover:bg-white/20"}`}
+                className={`${ring} rounded-lg px-2.5 py-1 ${(draft.hz >= 60) === (m.hz >= 60) ? "bg-indigo-400 text-white" : "bg-white/10 text-white/80 hover:bg-white/20"}`}
               >
                 {m.label}
               </button>
@@ -439,7 +491,7 @@ export function SettingsPanel({ companion, voiceAsk, look }: { companion: boolea
 
       <button
         type="button"
-        className="self-start text-[12px] text-white/45 hover:text-white/80"
+        className={`${ring} self-start rounded text-[12px] text-white/45 hover:text-white/80`}
         onClick={() => setAdvanced((a) => !a)}
       >
         {advanced || custom ? "▾" : "▸"} Advanced

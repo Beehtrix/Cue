@@ -162,6 +162,11 @@ pub fn audio_event(app: &AppHandle, kind: &str, p: &serde_json::Value) {
             }
             mutate(app, |s| s.apply_answer(id, bullets, code, done, error));
         }
+        "voice_status" => {
+            if p["state"].as_str() == Some("error") {
+                crate::voice::failed(app, p["message"].as_str().unwrap_or("Voice failed"));
+            }
+        }
         "audio_status" => {
             let state = p["state"].as_str().unwrap_or("");
             #[cfg(debug_assertions)]

@@ -73,6 +73,13 @@ fn set_voice(app: &AppHandle, v: Voice) {
     });
 }
 
+/// The sidecar could not take the question (e.g. the speech model failed to load) while the keys are still held: say so
+/// now, instead of leaving "Listening…" up until they are let go.
+pub fn failed(app: &AppHandle, message: &str) {
+    set_voice(app, Voice::Off);
+    ctl::flash(app, &format!("Voice: {message}"));
+}
+
 /// The hold is about to hit its cap: the pill shows the seconds left.
 fn set_left(app: &AppHandle, secs: u32) {
     mutate(app, |s| {

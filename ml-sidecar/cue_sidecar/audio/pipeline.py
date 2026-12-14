@@ -55,6 +55,25 @@ class Pipeline:
         self._thread.start()
 
     def _work(self) -> None:
+        try:
+            self._feed()
+        except Exception as e:
+            # The engine failed: stop capture (nothing drains the queues any more), close the streams and tell the user.
+            self._fail(f"Speech engine failed: {e}")
+            return
+        self._close_streams()
+        self.emit("audio_status", {"state": "stopped"})
+
+    def _fail(self, message: str) -> None:
+        for src in self.sources.values():
+            try:
+                src.stop()
+            except Exception:
+                pass
+        self._close_streams()
+        self.emit("audio_status", {"state": "error", "message": message})
+
+    def _feed(self) -> None:
         while not self._stop.is_set():
             fed = False
             for ch, q in self._q.items():
@@ -70,8 +89,6 @@ class Pipeline:
             if self._finished(fed):
                 break
             time.sleep(FEED_TICK_S)
-        self._close_streams()
-        self.emit("audio_status", {"state": "stopped"})
 
     def _finished(self, fed: bool) -> bool:
         """File sources that ended and were fully fed."""

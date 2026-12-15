@@ -244,12 +244,13 @@ impl HudState {
     }
 
     /// Insert or update the line `(who, id)`; a line that is already final never changes.
-    /// Empty text is a retraction: the sidecar took back a mic line that turned out to be echo of the remote side. It removes the
-    /// matching line only while that line is not final; with no matching line, or a final one, it changes nothing.
+    /// Empty text with `is_final` set is a retraction: the sidecar took back a mic line that turned out to be echo of the remote
+    /// side. It removes the matching line only while that line is not final. Empty text in any other case (an empty interim, no
+    /// matching line, a final line) changes nothing.
     pub fn apply_line(&mut self, who: Who, id: u64, text: &str, is_final: bool) -> bool {
         let text = text.trim();
         if text.is_empty() {
-            return self.retract_line(who, id);
+            return is_final && self.retract_line(who, id);
         }
         if self.retracted.contains(&(who, id)) {
             return false; // a late interim of a line that was taken back
@@ -454,7 +455,12 @@ mod tests {
         s.apply_line(Who::Me, 2, "my own words", true);
         s.apply_line(Who::Remote, 2, "their words", false);
         assert!(!s.apply_line(Who::Me, 2, "", true), "a final line is never retracted");
-        assert!(!s.apply_line(Who::Me, 2, "  ", false), "whitespace is empty too, and still never removes a final line");
+        assert!(!s.apply_line(Who::Me, 2, "  ", true), "whitespace is empty too, and still never removes a final line");
+        s.apply_line(Who::Me, 5, "still speaking", false);
+        assert!(!s.apply_line(Who::Me, 5, "", false), "an empty interim is not a retraction");
+        assert_eq!(s.lines.len(), 3);
+        assert!(s.apply_line(Who::Me, 5, "still speaking on", false), "and does not block the line either");
+        assert!(s.apply_line(Who::Me, 5, "", true));
         assert!(!s.apply_line(Who::Me, 3, "", true), "no matching id");
         assert_eq!(s.lines.len(), 2);
         assert!(!s.apply_line(Who::Me, 1, "", true));

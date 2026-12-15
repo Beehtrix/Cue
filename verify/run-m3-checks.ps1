@@ -27,6 +27,7 @@ function Start-Cue {
 
 $bundle = Join-Path (Split-Path $Exe) 'cue-sidecar'
 if ($Packaged) {
+  $env:CUE_SIDECAR_PACKAGED = '1'  # a debug cue.exe runs the venv unless asked for the bundle
   $src = Join-Path $PSScriptRoot '..\ml-sidecar\dist\cue-sidecar'
   if (-not (Test-Path $src)) { throw 'run ml-sidecaruild.ps1 first' }
   Copy-Item -Recurse -Force $src $bundle

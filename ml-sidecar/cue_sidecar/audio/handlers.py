@@ -34,25 +34,29 @@ def _build_sources(payload: dict[str, Any]):
 
 async def listen_start(session, payload: dict[str, Any]) -> dict[str, Any]:
     loop = asyncio.get_running_loop()
-    _stop(session)
+    await loop.run_in_executor(None, _stop, session)  # joins the old worker (up to 5 s): never on the event loop
     session.emit("audio_status", {"state": "loading"})
-    engine = None
+    engine = pipeline = None
     try:
         _below_normal_priority()
         engine = await loop.run_in_executor(None, ENGINE_FACTORY)  # may download the model on first use
         sources = _build_sources(payload)
         pipeline = Pipeline(engine, sources, session.emit)
+        # Registered before it starts: it announces "listening" while starting, and a connection that closes right
+        # then must still find it and stop it.
+        session.state["pipeline"] = pipeline
+        if not session.state.get("hooked"):
+            session.state["hooked"] = True
+            session.on_close.append(lambda: _stop(session))
         await loop.run_in_executor(None, pipeline.start)
     except Exception as e:
+        if pipeline is not None and session.state.get("pipeline") is pipeline:
+            del session.state["pipeline"]
         if engine is not None:
             engine.close()
         msg = str(e) if isinstance(e, AudioError) else f"Speech engine failed: {e}"
         session.emit("audio_status", {"state": "error", "message": msg})
         return {"state": "error", "message": msg}
-    session.state["pipeline"] = pipeline
-    if not session.state.get("hooked"):
-        session.state["hooked"] = True
-        session.on_close.append(lambda: _stop(session))
     return {"state": "listening"}
 
 

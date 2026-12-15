@@ -1,0 +1,4 @@
+# What `python -m eval.fetch_models` and the eval harness need: the sidecar's run-time packages plus huggingface_hub
+# (to download the CLIP weights). Versions come from ../ml-sidecar/requirements.txt, pinned in requirements.txt.
+-r ../ml-sidecar/requirements.in
+huggingface_hub

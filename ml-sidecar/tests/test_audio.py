@@ -166,6 +166,36 @@ def test_failed_source_start_closes_streams(tmp_path):
         pl.start()
 
 
+def test_a_stop_during_start_leaves_no_capture_open():
+    entered, release = threading.Event(), threading.Event()
+    events = []
+
+    class SlowSource:
+        name, done = "slow", threading.Event()
+
+        def start(self, put):
+            entered.set()
+            release.wait(5)
+            events.append("started")
+
+        def stop(self):
+            events.append("stopped")
+
+    eng = FakeEngine([[]])
+    pl = Pipeline(eng, {"me": SlowSource()}, lambda *_: None)
+    starter = threading.Thread(target=pl.start)
+    starter.start()
+    assert entered.wait(5)
+    stopper = threading.Thread(target=pl.stop)  # e.g. the connection closes while the source is still opening
+    stopper.start()
+    release.set()
+    starter.join(5)
+    stopper.join(5)
+    assert not starter.is_alive() and not stopper.is_alive()
+    assert events[0] == "started" and events[-1] == "stopped", "the source opened by the pending start is closed again"
+    assert pl._thread is None and eng.closed
+
+
 class SpySource:
     """A device-like source that has delivered one chunk and then runs until stopped."""
 
@@ -360,6 +390,40 @@ async def test_connection_close_stops_the_pipeline(url, tmp_path, monkeypatch):
             break
         await asyncio.sleep(0.1)
     assert eng.closed
+
+
+async def test_listen_start_does_not_stall_the_event_loop_while_stopping_the_old_pipeline(monkeypatch):
+    import time
+
+    class SlowStop:
+        def stop(self):
+            time.sleep(0.6)  # stands in for joining the worker thread (up to 5 s) and closing the engine
+
+    class Session:
+        state = {"pipeline": SlowStop(), "hooked": True}
+        on_close: list = []
+
+        def emit(self, kind, payload):
+            pass
+
+    monkeypatch.setattr(handlers, "ENGINE_FACTORY", lambda: FakeEngine([[]]))
+    monkeypatch.setattr(handlers, "_build_sources", lambda payload: {})  # no sources: nothing to capture
+    gaps, stop = [], False
+
+    async def ticker():
+        last = time.monotonic()
+        while not stop:
+            await asyncio.sleep(0.02)
+            now = time.monotonic()
+            gaps.append(now - last)
+            last = now
+
+    t = asyncio.create_task(ticker())
+    await asyncio.sleep(0.1)
+    await handlers.listen_start(Session(), {})
+    stop = True
+    await t
+    assert max(gaps) < 0.3, f"the event loop was blocked for {max(gaps):.2f} s"
 
 
 async def ask_voice(ws, kind, rid, payload=None):

@@ -368,6 +368,18 @@ pub fn run() {
             handle.plugin(hotkeys::plugin(keymap.clone()))?;
             app.manage(sidecar::start(&handle));
             keymap.register_always(&handle);
+            // A chord another app held at startup is tried again until it is ours (the warning clears with it).
+            {
+                let (km, app) = (keymap.clone(), handle.clone());
+                tauri::async_runtime::spawn(async move {
+                    loop {
+                        tokio::time::sleep(Duration::from_secs(5)).await;
+                        if km.failure_text().is_some() && km.retry_failed(&app) {
+                            ctl::refresh_warning(&app);
+                        }
+                    }
+                });
+            }
 
             windows::create_hud(&handle)?;
             tray::build(&handle)?;

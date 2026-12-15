@@ -26,7 +26,7 @@ class Pipeline:
         self._streams: dict[str, Stream] = {}
         self._gate = EchoGate()
         self._stop = threading.Event()
-        self._lock = threading.Lock()  # a restart never races stop()
+        self._lock = threading.Lock()  # one start, stop or restart at a time: a stop waits for a start in progress and undoes it
         self._error: str | None = None  # set by the watchdog; the worker (sole owner of the streams) reports it
         self._thread: threading.Thread | None = None
         self._watcher: threading.Thread | None = None
@@ -41,6 +41,11 @@ class Pipeline:
         self.emit("transcript", {"channel": channel, "line_id": line_id, "text": text, "final": final, "t_ms": int(t * 1000)})
 
     def start(self) -> None:
+        with self._lock:
+            if not self._stop.is_set():
+                self._start()
+
+    def _start(self) -> None:
         for ch in self.sources:
             self._streams[ch] = self.engine.open_stream(lambda i, tx, fin, ch=ch: self._on_line(ch, i, tx, fin))
         started: list[Source] = []
@@ -53,6 +58,11 @@ class Pipeline:
                 s.stop()
             self._close_streams()
             raise
+        if self._stop.is_set():  # stopped while the sources were opening: nothing is listening to them any more
+            for s in started:
+                s.stop()
+            self._close_streams()
+            return
         self._t0 = time.monotonic()
         # announced before the worker starts so a short file cannot report "stopped" first
         self.emit("audio_status", self._status())
@@ -138,11 +148,11 @@ class Pipeline:
         self._streams.clear()
 
     def stop(self) -> None:
+        self._stop.set()  # before the lock: a start in progress sees it as soon as its sources are open
         with self._lock:
-            self._stop.set()
             for src in self.sources.values():
                 src.stop()
-        for t in (self._thread, self._watcher):
+        for t in (self._thread, self._watcher):  # joined outside the lock: the watchdog may be waiting for it
             if t:
                 t.join(timeout=5)
         self.engine.close()

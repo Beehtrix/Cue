@@ -15,6 +15,7 @@ Get-Process cue -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Kill()
 # -Packaged: run against the PyInstaller bundle from ml-sidecar\build.ps1 (with its own models\ folder), not the dev venv + repo models.
 $bundle = Join-Path (Split-Path $Exe) 'cue-sidecar'
 if ($Packaged) {
+  $env:CUE_SIDECAR_PACKAGED = '1'  # a debug cue.exe runs the venv unless asked for the bundle
   $src = Join-Path $PSScriptRoot '..\ml-sidecar\dist\cue-sidecar'
   if (-not (Test-Path $src)) { throw 'run ml-sidecar\build.ps1 first' }
   Remove-Item -Recurse -Force $bundle -ErrorAction SilentlyContinue

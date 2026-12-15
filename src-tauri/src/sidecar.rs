@@ -5,9 +5,10 @@ use crate::win32::job::Job;
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -131,12 +132,63 @@ struct Running {
     _stdin: tokio::process::ChildStdin,
 }
 
+/// The last lines the sidecar wrote to stderr. Only read to name the kind of a startup failure; never logged or shown whole.
+type Recent = Arc<Mutex<VecDeque<String>>>;
+const STDERR_KEEP: usize = 20;
+const STDERR_LINE_MAX: usize = 300;
+
+/// Keep reading the sidecar's stderr for as long as it runs: an unread pipe would block the child once its buffer fills.
+async fn drain_stderr(stderr: tokio::process::ChildStderr, recent: Recent) {
+    let mut lines = BufReader::new(stderr).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        let mut q = recent.lock().unwrap();
+        if q.len() == STDERR_KEEP {
+            q.pop_front();
+        }
+        q.push_back(line.chars().take(STDERR_LINE_MAX).collect());
+    }
+}
+
+/// The exception class on a line like `ModuleNotFoundError: No module named 'x'` (the last line of a Python traceback), and
+/// nothing else of it: the message may hold paths or data. Dotted names give their last part.
+fn error_kind(line: &str) -> Option<&str> {
+    let head = line.trim().split(':').next()?;
+    let name = head.rsplit('.').next()?;
+    let ident = name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    (ident && (name.ends_with("Error") || name.ends_with("Exception"))).then_some(name)
+}
+
+/// The class of the newest error line, if any.
+fn last_error_kind(lines: &[String]) -> Option<&str> {
+    lines.iter().rev().find_map(|l| error_kind(l))
+}
+
 async fn launch(job: &Job, token: &str) -> Result<Running, String> {
+    let recent = Recent::default();
+    match launch_inner(job, token, &recent).await {
+        Ok(run) => Ok(run),
+        Err(e) => {
+            tokio::time::sleep(Duration::from_millis(150)).await; // let the stderr reader catch up with a child that just died
+            let lines: Vec<String> = recent.lock().unwrap().iter().cloned().collect();
+            #[cfg(debug_assertions)]
+            eprintln!("[cue] sidecar startup failed with {} stderr lines", lines.len()); // counts only, never the text
+            Err(match last_error_kind(&lines) {
+                Some(kind) => format!("{e} ({kind})"),
+                None => e,
+            })
+        }
+    }
+}
+
+async fn launch_inner(job: &Job, token: &str, recent: &Recent) -> Result<Running, String> {
     let mut cmd = command()?;
     #[cfg(debug_assertions)]
     cmd.env("CUE_SIDECAR_DEBUG", "1"); // lets debug checks feed a wav file instead of live devices
-    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).creation_flags(CREATE_NO_WINDOW);
+    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true).creation_flags(CREATE_NO_WINDOW);
     let mut child = cmd.spawn().map_err(|e| format!("cannot start sidecar: {e}"))?;
+    if let Some(err) = child.stderr.take() {
+        tauri::async_runtime::spawn(drain_stderr(err, recent.clone()));
+    }
     if let Some(h) = child.raw_handle() {
         job.assign(h)?;
     }
@@ -315,6 +367,32 @@ fn debug_probe(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn l(s: &str) -> String {
+        s.to_string()
+    }
+
+    #[test]
+    fn the_error_class_is_taken_from_the_last_traceback_line_and_nothing_else() {
+        let tb = vec![
+            l("Traceback (most recent call last):"),
+            l("  File \"C:\\Users\\someone\\app\\x.py\", line 3, in <module>"),
+            l("    import websockets"),
+            l("ModuleNotFoundError: No module named 'websockets' in C:\\Users\\someone"),
+        ];
+        assert_eq!(last_error_kind(&tb), Some("ModuleNotFoundError"));
+        assert_eq!(last_error_kind(&[l("pydantic_core._pydantic_core.ValidationError: 1 validation error")]), Some("ValidationError"));
+        assert_eq!(last_error_kind(&[l("ImportError")]), Some("ImportError"), "no message at all");
+        assert_eq!(last_error_kind(&[l("OSError: first"), l("RuntimeError: newest"), l("loading model")]), Some("RuntimeError"), "newest error line wins, noise after it is skipped");
+    }
+
+    #[test]
+    fn lines_that_are_not_an_exception_name_give_nothing() {
+        assert_eq!(last_error_kind(&[]), None);
+        for line in ["", "INFO: started", "warning: something failed", "  File \"x.py\", line 1, in Error", "Error in C:\\x: oops", "123Error: x", "Some Error: x", "the Error"] {
+            assert_eq!(error_kind(line), None, "{line:?}");
+        }
+    }
 
     #[test]
     fn backoff_grows_then_caps() {

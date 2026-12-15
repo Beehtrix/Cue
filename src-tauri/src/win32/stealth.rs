@@ -21,8 +21,16 @@ const SUBCLASS_ID: usize = 0xC0E0_0001;
 /// The one window (if any) currently allowed to be activated (Quick Type). 0 = none.
 static INTERACTIVE_HWND: AtomicIsize = AtomicIsize::new(0);
 static DISPLAY_HOOK: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+/// The one window whose DPI changes matter (the HUD, laid out by us). 0 = none yet.
+static DPI_HWND: AtomicIsize = AtomicIsize::new(0);
 
-/// Register a callback fired (on the UI thread, inside the window proc) on display / DPI changes.
+/// Only a DPI change of this window fires the display hook. Another window of ours (the companion following the cursor
+/// across monitors, a canvas) changing DPI says nothing about the HUD's layout. Display-wide changes still fire it.
+pub fn watch_dpi(hwnd: HWND) {
+    DPI_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
+}
+
+/// Register a callback fired (on the UI thread, inside the window proc) on display changes and on a DPI change of the watched window.
 pub fn set_display_hook(f: impl Fn() + Send + Sync + 'static) {
     let _ = DISPLAY_HOOK.set(Box::new(f));
 }
@@ -51,6 +59,12 @@ fn is_interactive(hwnd: HWND) -> bool {
     INTERACTIVE_HWND.load(Ordering::Relaxed) == hwnd.0 as isize
 }
 
+fn notify_display() {
+    if let Some(hook) = DISPLAY_HOOK.get() {
+        hook();
+    }
+}
+
 unsafe extern "system" fn subclass_proc(
     hwnd: HWND,
     msg: u32,
@@ -61,11 +75,8 @@ unsafe extern "system" fn subclass_proc(
 ) -> LRESULT {
     match msg {
         WM_MOUSEACTIVATE if !is_interactive(hwnd) => return LRESULT(MA_NOACTIVATE as isize),
-        WM_DISPLAYCHANGE | WM_DPICHANGED => {
-            if let Some(hook) = DISPLAY_HOOK.get() {
-                hook();
-            }
-        }
+        WM_DISPLAYCHANGE => notify_display(),
+        WM_DPICHANGED if DPI_HWND.load(Ordering::Relaxed) == hwnd.0 as isize => notify_display(),
         _ => {}
     }
     DefSubclassProc(hwnd, msg, wp, lp)

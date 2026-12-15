@@ -58,7 +58,7 @@ export function Card({ s }: { s: HudState }) {
       {/* bottom edge fades so cut-off content reads as "scrollable" (scroll with the hotkeys) */}
       <div
         ref={body}
-        className="no-scrollbar min-h-0 flex-1 overflow-y-auto px-4 pb-5 [mask-image:linear-gradient(to_bottom,black_calc(100%-22px),transparent)]"
+        className="no-scrollbar min-h-0 flex-1 overflow-y-auto px-4 pb-5 wrap-anywhere [mask-image:linear-gradient(to_bottom,black_calc(100%-22px),transparent)]"
       >
         {s.warning && <p className="mb-2 text-[11px] text-amber-300">{s.warning}</p>}
 

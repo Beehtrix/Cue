@@ -42,12 +42,12 @@ A built-in `Notepad basics` sample ships with the app. Add your own as `*.json` 
 A Python process (`ml-sidecar/`) that Rust launches under a Job Object (it dies with the app) and talks to over a local WebSocket: `127.0.0.1`, random port, and a per-launch token that is passed on stdin, never on the command line. If it is missing or crashes, the app keeps working, the pill shows `!`, and it is restarted with backoff. Messages are defined in `protocol/messages.schema.json`; edit that first, then run `protocol\gen.ps1` to regenerate `src/shared/protocol.ts` and `ml-sidecar/cue_sidecar/protocol.py`.
 ```powershell
 uv venv --python 3.12 ml-sidecar\.venv
-uv pip install --python ml-sidecar\.venv\Scripts\python.exe -r ml-sidecar\requirements.txt
+uv pip install --python ml-sidecar\.venv\Scripts\python.exe -r ml-sidecar\requirements-dev.txt   # pinned; requirements.txt is the run-time subset
 ml-sidecar\.venv\Scripts\python.exe -m pytest ml-sidecar                  # sidecar tests
 powershell -File ml-sidecar\build.ps1                                      # packaged build (PyInstaller --onedir), prints size and cold start
 powershell -File protocol\gen.ps1 -Check                                   # fails if generated types are stale
 ```
-Debug builds run the sidecar from `ml-sidecar\.venv`, even when a (possibly stale) `cue-sidecar\cue-sidecar.exe` sits next to `cue.exe`; set `CUE_SIDECAR_PACKAGED=1` to run that bundle instead (the `-Packaged` live checks do). Release builds only run the bundle. `CUE_SIDECAR_PROBE=<n>` (debug only) logs ping round-trip percentiles.
+Dependencies are pinned: edit `ml-sidecar\requirements.in` (run time) or `requirements-dev.in` (tests, protocol generator, packaging), then recompile with the `uv pip compile` command written at the top of the matching `.txt`. Model downloads are pinned to a revision and a SHA-256 in `eval/pins.py`. Debug builds run the sidecar from `ml-sidecar\.venv`, even when a (possibly stale) `cue-sidecar\cue-sidecar.exe` sits next to `cue.exe`; set `CUE_SIDECAR_PACKAGED=1` to run that bundle instead (the `-Packaged` live checks do). Release builds only run the bundle. `CUE_SIDECAR_PROBE=<n>` (debug only) logs ping round-trip percentiles.
 
 ### Cursor companion
 A small guide rests beside your cursor. During a walkthrough it flies to the control, draws its border when the control is large and hovers over it when it is small, with the instruction in a bubble next to it. Turn it off in Settings (or from the tray). It never takes focus or clicks, and screen capture does not see it.

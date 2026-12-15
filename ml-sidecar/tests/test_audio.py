@@ -249,6 +249,73 @@ def test_engine_error_stops_capture_closes_streams_and_reports_it():
     assert src.stopped and ExplodingStream.closed
 
 
+class FlakyDevice:
+    """A device source whose device keeps changing: `needs_restart` is true until `changes` restarts have happened."""
+
+    name = "mic-1"
+
+    def __init__(self, changes, delivers):
+        self.done, self.changes, self.delivers = threading.Event(), changes, delivers
+        self.starts = self.restarts = 0
+        self.heard = False
+        self.stopped = False
+
+    def start(self, put):
+        self.starts += 1
+        self.heard = self.delivers
+        put(np.zeros(3200, dtype=np.float32))
+
+    def needs_restart(self):
+        return self.restarts < self.changes
+
+    def restart(self):
+        self.restarts += 1
+        self.name = f"mic-{self.restarts + 1}"
+        self.start(lambda a: None)
+
+    def stop(self):
+        self.stopped = True
+
+
+def run_watchdog(monkeypatch, device, until):
+    from cue_sidecar.audio import pipeline as pl_mod
+
+    monkeypatch.setattr(pl_mod, "WATCH_S", 0.05)
+    events, hit = [], threading.Event()
+
+    def emit(kind, payload):
+        events.append((kind, payload))
+        if kind == "audio_status" and until(payload):
+            hit.set()
+
+    pl = Pipeline(FakeEngine([[]]), {"me": device}, emit)
+    pl.start()
+    assert hit.wait(10)
+    pl.stop()
+    return events
+
+
+def test_a_changed_device_is_reopened_and_the_user_is_told(monkeypatch):
+    dev = FlakyDevice(changes=1, delivers=True)
+    ev = run_watchdog(monkeypatch, dev, lambda p: p.get("message", "").startswith("Audio device changed"))
+    assert dev.restarts == 1 and dev.name == "mic-2"
+    statuses = [p for k, p in ev if k == "audio_status"]
+    told = next(p for p in statuses if p.get("message"))
+    assert told["state"] == "listening" and told["mic"] == "mic-2"
+    assert all(p["state"] != "error" for p in statuses)
+
+
+def test_a_device_that_never_delivers_is_given_up_after_a_few_restarts(monkeypatch):
+    from cue_sidecar.audio import pipeline as pl_mod
+
+    dev = FlakyDevice(changes=100, delivers=False)
+    ev = run_watchdog(monkeypatch, dev, lambda p: p["state"] == "error")
+    assert dev.restarts == pl_mod.MAX_DEAD_RESTARTS - 1
+    last = [p for k, p in ev if k == "audio_status"][-1]
+    assert last == {"state": "error", "message": "No audio from the microphone"}
+    assert dev.stopped
+
+
 # --- over the WebSocket ---------------------------------------------------------------------------------------------
 
 

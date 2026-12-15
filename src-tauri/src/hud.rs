@@ -126,6 +126,8 @@ pub struct HudState {
     /// Voice questions on (a setting; switch in the settings panel).
     pub voice_ask: bool,
     pub voice: Voice,
+    /// Seconds before a voice hold ends by itself; only set in its last seconds.
+    pub voice_left: Option<u32>,
     #[serde(skip)]
     return_to: Phase,
     #[serde(skip)]
@@ -152,6 +154,7 @@ impl Default for HudState {
             companion_look: CompanionLook::default(),
             voice_ask: true,
             voice: Voice::Off,
+            voice_left: None,
             return_to: Phase::Pill,
             listen: Listen::Off,
             answer_id: 0,

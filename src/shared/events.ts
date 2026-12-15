@@ -51,6 +51,8 @@ export interface HudState {
   voiceAsk: boolean;
   /** Asking by voice (hold Ctrl+Alt): listening to the question, then working out the words. */
   voice: "off" | "listening" | "working";
+  /** Seconds before a voice hold ends by itself; only set in its last seconds. */
+  voiceLeft: number | null;
 }
 
 /** Settings panel data (Rust `llm_get`). The API key itself never reaches the webview. */

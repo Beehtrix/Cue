@@ -25,6 +25,8 @@ class Pipeline:
         self._q: dict[str, queue.Queue[np.ndarray]] = {c: queue.Queue() for c in sources}
         self._streams: dict[str, Stream] = {}
         self._gate = EchoGate()
+        self._shown: set[tuple[str, int]] = set()  # mic lines whose interim text reached the HUD and are not final yet
+        self._retracted: set[tuple[str, int]] = set()  # mic lines taken back as echo; nothing more is emitted for them
         self._stop = threading.Event()
         self._lock = threading.Lock()  # one start, stop or restart at a time: a stop waits for a start in progress and undoes it
         self._error: str | None = None  # set by the watchdog; the worker (sole owner of the streams) reports it
@@ -36,8 +38,26 @@ class Pipeline:
         t = time.monotonic() - self._t0
         if channel == "remote":
             self._gate.note_remote(text, t)
-        elif self._gate.is_echo(text, t):
-            return
+        else:
+            key = (channel, line_id)
+            if key in self._retracted:  # a late interim must not bring a retracted line back
+                if final:
+                    self._retracted.discard(key)
+                return
+            if self._gate.is_echo(text, t):
+                if key in self._shown:  # an earlier interim passed before the remote text caught up: take it back
+                    self._shown.discard(key)
+                    self._emit_line(channel, line_id, "", True, t)  # empty final = retract (see the protocol schema)
+                    if not final:
+                        self._retracted.add(key)
+                return
+            if final:
+                self._shown.discard(key)
+            else:
+                self._shown.add(key)
+        self._emit_line(channel, line_id, text, final, t)
+
+    def _emit_line(self, channel: str, line_id: int, text: str, final: bool, t: float) -> None:
         self.emit("transcript", {"channel": channel, "line_id": line_id, "text": text, "final": final, "t_ms": int(t * 1000)})
 
     def start(self) -> None:

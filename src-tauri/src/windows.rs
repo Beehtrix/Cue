@@ -4,6 +4,7 @@ use crate::ctl::AppState;
 use crate::hud::Phase;
 use crate::win32::{dpi, focus, stealth};
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::OnceLock;
 use std::thread::ThreadId;
@@ -55,8 +56,12 @@ fn protect() -> bool {
 fn apply_flags(app: &AppHandle, label: &str, show: bool) -> Result<(), String> {
     let raw = raw_hwnd(app, label)?;
     let p = protect();
+    let is_hud = label == "hud";
     on_main(app, move || {
         let hwnd = HWND(raw as *mut c_void);
+        if is_hud {
+            stealth::watch_dpi(hwnd);
+        }
         if show { stealth::show_no_activate(hwnd, p) } else { stealth::apply(hwnd, p) }
     })??;
     Ok(())
@@ -130,6 +135,24 @@ pub fn layout(app: &AppHandle, phase: Phase) {
         // twice: the scale factor can change after the first move on mixed-DPI setups
         let _ = win.set_position(PhysicalPosition::new(x, y));
         let _ = win.set_size(PhysicalSize::new(pw.max(1) as u32, ph.max(1) as u32));
+    }
+}
+
+/// Collapses a burst of display messages into one action. Windows sends several while a display reconfigures, and a DPI
+/// message can arrive more than once per change: each message takes a ticket and only the newest ticket may act, once
+/// the burst has settled.
+pub struct Settle(AtomicU64);
+
+impl Settle {
+    pub const fn new() -> Self {
+        Self(AtomicU64::new(0))
+    }
+    /// Note a message; the returned ticket is current until the next message.
+    pub fn ticket(&self) -> u64 {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+    pub fn is_latest(&self, ticket: u64) -> bool {
+        self.0.load(Ordering::SeqCst) == ticket
     }
 }
 
@@ -268,5 +291,28 @@ pub fn hide_canvas(app: &AppHandle) {
         if let Some(w) = app.get_webview_window(&l) {
             let _ = w.destroy();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_burst_of_messages_leaves_one_action() {
+        let s = Settle::new();
+        let tickets: Vec<u64> = (0..5).map(|_| s.ticket()).collect();
+        let acting: Vec<bool> = tickets.iter().map(|&t| s.is_latest(t)).collect();
+        assert_eq!(acting, [false, false, false, false, true]);
+    }
+
+    #[test]
+    fn a_later_burst_acts_again() {
+        let s = Settle::new();
+        let first = s.ticket();
+        assert!(s.is_latest(first));
+        let second = s.ticket();
+        assert!(!s.is_latest(first));
+        assert!(s.is_latest(second));
     }
 }

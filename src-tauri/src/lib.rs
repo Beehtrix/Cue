@@ -389,12 +389,17 @@ pub fn run() {
             win32::stealth::set_display_hook({
                 let app = handle.clone();
                 move || {
-                    // settle first: Windows fires several change messages while a display reconfigures
+                    // settle first: Windows fires several change messages while a display reconfigures, and only the
+                    // last message of a burst re-lays out the HUD
+                    static SETTLE: windows::Settle = windows::Settle::new();
+                    let ticket = SETTLE.ticket();
                     let app = app.clone();
                     std::thread::spawn(move || {
                         std::thread::sleep(Duration::from_millis(300));
-                        let a = app.clone();
-                        let _ = app.run_on_main_thread(move || windows::on_display_change(&a));
+                        if SETTLE.is_latest(ticket) {
+                            let a = app.clone();
+                            let _ = app.run_on_main_thread(move || windows::on_display_change(&a));
+                        }
                     });
                 }
             });

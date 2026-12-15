@@ -11,7 +11,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message;
@@ -137,15 +137,25 @@ type Recent = Arc<Mutex<VecDeque<String>>>;
 const STDERR_KEEP: usize = 20;
 const STDERR_LINE_MAX: usize = 300;
 
-/// Keep reading the sidecar's stderr for as long as it runs: an unread pipe would block the child once its buffer fills.
-async fn drain_stderr(stderr: tokio::process::ChildStderr, recent: Recent) {
-    let mut lines = BufReader::new(stderr).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
-        let mut q = recent.lock().unwrap();
-        if q.len() == STDERR_KEEP {
-            q.pop_front();
+/// Keep reading the sidecar's stderr for as long as it runs: an unread or closed pipe would block or break the child. Lines are
+/// read as bytes and converted lossily, because Python on Windows writes stderr in the system code page, and one line that is
+/// not UTF-8 must not end the reading.
+async fn drain_stderr<R: AsyncRead + Unpin>(stderr: R, recent: Recent) {
+    let mut reader = BufReader::new(stderr);
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        match reader.read_until(b'\n', &mut buf).await {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {
+                let line = String::from_utf8_lossy(&buf);
+                let mut q = recent.lock().unwrap();
+                if q.len() == STDERR_KEEP {
+                    q.pop_front();
+                }
+                q.push_back(line.trim_end().chars().take(STDERR_LINE_MAX).collect());
+            }
         }
-        q.push_back(line.chars().take(STDERR_LINE_MAX).collect());
     }
 }
 
@@ -384,6 +394,29 @@ mod tests {
         assert_eq!(last_error_kind(&[l("pydantic_core._pydantic_core.ValidationError: 1 validation error")]), Some("ValidationError"));
         assert_eq!(last_error_kind(&[l("ImportError")]), Some("ImportError"), "no message at all");
         assert_eq!(last_error_kind(&[l("OSError: first"), l("RuntimeError: newest"), l("loading model")]), Some("RuntimeError"), "newest error line wins, noise after it is skipped");
+    }
+
+    #[test]
+    fn a_line_that_is_not_utf8_does_not_stop_the_stderr_reader() {
+        let mut bytes: Vec<u8> = b"Traceback (most recent call last):\n  File \"C:\\Users\\Jos".to_vec();
+        bytes.push(0xE9); // 'e acute' in the Windows code page: not valid UTF-8
+        bytes.extend_from_slice(b"\\x.py\"\nImportError: boom\n");
+        let recent = Recent::default();
+        tauri::async_runtime::block_on(drain_stderr(&bytes[..], recent.clone()));
+        let lines: Vec<String> = recent.lock().unwrap().iter().cloned().collect();
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert_eq!(last_error_kind(&lines), Some("ImportError"), "the line after the bad one was still read");
+    }
+
+    #[test]
+    fn only_the_newest_lines_are_kept_and_long_ones_are_cut() {
+        let text: String = (0..STDERR_KEEP + 5).map(|i| format!("line {i}\n")).collect::<String>() + &"x".repeat(STDERR_LINE_MAX * 2) + "\n";
+        let recent = Recent::default();
+        tauri::async_runtime::block_on(drain_stderr(text.as_bytes(), recent.clone()));
+        let q = recent.lock().unwrap();
+        assert_eq!(q.len(), STDERR_KEEP);
+        assert_eq!(q.back().unwrap().chars().count(), STDERR_LINE_MAX);
+        assert_eq!(q.front().unwrap(), "line 6");
     }
 
     #[test]

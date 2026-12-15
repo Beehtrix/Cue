@@ -65,6 +65,16 @@ pub fn backoff(attempt: u32) -> Duration {
     Duration::from_secs([1, 2, 4, 8, 16, 30][attempt.min(5) as usize])
 }
 
+/// A sidecar that stayed up this long counts as healthy again: the next restart starts from the shortest wait.
+const STABLE_AFTER: Duration = Duration::from_secs(30);
+
+/// The backoff attempt for the restart that follows a sidecar going down. `ran` is how long it served after its handshake
+/// (`None` if it never got that far). Only a long enough run resets the count, so a sidecar that handshakes and then
+/// crashes (a model load failure, say) keeps backing off instead of restarting every second.
+fn restart_attempt(attempt: u32, ran: Option<Duration>) -> u32 {
+    if ran.is_some_and(|r| r >= STABLE_AFTER) { 0 } else { attempt }
+}
+
 fn token() -> String {
     let mut b = [0u8; 32];
     getrandom::fill(&mut b).expect("OS randomness");
@@ -232,9 +242,10 @@ pub fn start(app: &AppHandle) -> Handle {
         let mut attempt = 0u32;
         loop {
             let token = token();
+            let mut ran = None;
             let failure = match launch(&job, &token).await {
                 Ok(mut run) => {
-                    attempt = 0;
+                    let up_since = tokio::time::Instant::now();
                     crate::ctl::set_sidecar_warning(&app, None);
                     #[cfg(debug_assertions)]
                     eprintln!("[cue] sidecar ready");
@@ -244,10 +255,13 @@ pub fn start(app: &AppHandle) -> Handle {
                     if std::env::var_os("CUE_AUTOLISTEN").is_some() {
                         crate::ctl::listen_toggle(&app);
                     }
-                    serve(&app, &mut run, &mut rx).await
+                    let why = serve(&app, &mut run, &mut rx).await;
+                    ran = Some(up_since.elapsed());
+                    why
                 }
                 Err(e) => e,
             };
+            attempt = restart_attempt(attempt, ran);
             let wait = backoff(attempt);
             attempt += 1;
             #[cfg(debug_assertions)]
@@ -306,6 +320,33 @@ mod tests {
     fn backoff_grows_then_caps() {
         let s: Vec<u64> = (0..8).map(|a| backoff(a).as_secs()).collect();
         assert_eq!(s, [1, 2, 4, 8, 16, 30, 30, 30]);
+    }
+
+    #[test]
+    fn a_short_run_keeps_the_backoff_growing() {
+        let s = Duration::from_secs;
+        assert_eq!(restart_attempt(0, Some(s(1))), 0);
+        assert_eq!(restart_attempt(3, Some(s(29))), 3); // crashed soon after the handshake: no reset
+        assert_eq!(restart_attempt(3, None), 3); // never got that far
+    }
+
+    #[test]
+    fn a_stable_run_resets_the_backoff() {
+        let s = Duration::from_secs;
+        assert_eq!(restart_attempt(5, Some(s(30))), 0);
+        assert_eq!(restart_attempt(5, Some(s(3600))), 0);
+    }
+
+    #[test]
+    fn a_crash_looping_sidecar_reaches_the_cap() {
+        // each cycle: wait for the current attempt, then count it, as the supervisor does
+        let (mut attempt, mut waits) = (0u32, vec![]);
+        for _ in 0..8 {
+            attempt = restart_attempt(attempt, Some(Duration::from_millis(500)));
+            waits.push(backoff(attempt).as_secs());
+            attempt += 1;
+        }
+        assert_eq!(waits, [1, 2, 4, 8, 16, 30, 30, 30]);
     }
 
     #[test]

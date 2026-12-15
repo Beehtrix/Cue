@@ -166,6 +166,36 @@ def test_failed_source_start_closes_streams(tmp_path):
         pl.start()
 
 
+def test_a_stop_during_start_leaves_no_capture_open():
+    entered, release = threading.Event(), threading.Event()
+    events = []
+
+    class SlowSource:
+        name, done = "slow", threading.Event()
+
+        def start(self, put):
+            entered.set()
+            release.wait(5)
+            events.append("started")
+
+        def stop(self):
+            events.append("stopped")
+
+    eng = FakeEngine([[]])
+    pl = Pipeline(eng, {"me": SlowSource()}, lambda *_: None)
+    starter = threading.Thread(target=pl.start)
+    starter.start()
+    assert entered.wait(5)
+    stopper = threading.Thread(target=pl.stop)  # e.g. the connection closes while the source is still opening
+    stopper.start()
+    release.set()
+    starter.join(5)
+    stopper.join(5)
+    assert not starter.is_alive() and not stopper.is_alive()
+    assert events[0] == "started" and events[-1] == "stopped", "the source opened by the pending start is closed again"
+    assert pl._thread is None and eng.closed
+
+
 # --- over the WebSocket ---------------------------------------------------------------------------------------------
 
 

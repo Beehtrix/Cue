@@ -23,6 +23,7 @@ class Pipeline:
         self._streams: dict[str, Stream] = {}
         self._gate = EchoGate()
         self._stop = threading.Event()
+        self._lock = threading.Lock()  # a stop waits for a start in progress, then undoes it
         self._thread: threading.Thread | None = None
         self._t0 = time.monotonic()
 
@@ -35,6 +36,11 @@ class Pipeline:
         self.emit("transcript", {"channel": channel, "line_id": line_id, "text": text, "final": final, "t_ms": int(t * 1000)})
 
     def start(self) -> None:
+        with self._lock:
+            if not self._stop.is_set():
+                self._start()
+
+    def _start(self) -> None:
         for ch in self.sources:
             self._streams[ch] = self.engine.open_stream(lambda i, tx, fin, ch=ch: self._on_line(ch, i, tx, fin))
         started: list[Source] = []
@@ -47,6 +53,11 @@ class Pipeline:
                 s.stop()
             self._close_streams()
             raise
+        if self._stop.is_set():  # stopped while the sources were opening: nothing is listening to them any more
+            for s in started:
+                s.stop()
+            self._close_streams()
+            return
         self._t0 = time.monotonic()
         # announced before the worker starts so a short file cannot report "stopped" first
         self.emit("audio_status", {"state": "listening", "mic": self.sources["me"].name if "me" in self.sources else "",
@@ -86,9 +97,10 @@ class Pipeline:
         self._streams.clear()
 
     def stop(self) -> None:
-        for src in self.sources.values():
-            src.stop()
-        self._stop.set()
-        if self._thread:
-            self._thread.join(timeout=5)
-        self.engine.close()
+        self._stop.set()  # before the lock: a start in progress sees it as soon as its sources are open
+        with self._lock:
+            for src in self.sources.values():
+                src.stop()
+            if self._thread:
+                self._thread.join(timeout=5)
+            self.engine.close()

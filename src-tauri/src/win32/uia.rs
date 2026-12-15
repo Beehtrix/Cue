@@ -49,12 +49,14 @@ fn within<T: Send + 'static>(budget: Duration, busy: &'static AtomicBool, f: imp
     }
     let (tx, rx) = mpsc::channel();
     let release = Release(busy);
-    // `release` moves into the thread: it clears the flag when the work ends, even if it panics
+    // `release` moves into the thread and clears the flag when the work ends (also on panic). It is cleared before the result is
+    // sent, so a caller that gets its result can start the next walk at once.
     std::thread::Builder::new()
         .name("uia-walk".into())
         .spawn(move || {
-            let _release = release;
-            let _ = tx.send(f());
+            let out = f();
+            drop(release);
+            let _ = tx.send(out);
         })
         .map_err(|e| format!("cannot start the UI Automation thread: {e}"))?;
     rx.recv_timeout(budget).map_err(|_| "UI Automation took too long".to_string())
@@ -118,7 +120,8 @@ mod tests {
     fn a_fast_walk_returns_its_result() {
         static BUSY: AtomicBool = AtomicBool::new(false);
         assert_eq!(within(MS(500), &BUSY, || 7), Ok(7));
-        wait_until_free(&BUSY);
+        assert!(!BUSY.load(Ordering::SeqCst), "free as soon as the result is back");
+        assert_eq!(within(MS(500), &BUSY, || 8), Ok(8), "so an immediate second walk is not refused");
     }
 
     #[test]

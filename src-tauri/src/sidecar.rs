@@ -71,26 +71,47 @@ fn token() -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// Packaged exe next to cue.exe, else (debug builds) the repo's venv.
+#[derive(Debug, PartialEq)]
+enum Source {
+    Packaged,
+    Venv,
+}
+
+/// Which sidecar to run. A debug build runs the working tree's venv, so a stale bundle left beside the exe cannot shadow
+/// it; `CUE_SIDECAR_PACKAGED=1` (the `-Packaged` live checks) asks for the bundle. A release build only has the bundle.
+fn pick(debug: bool, want_packaged: bool, packaged: bool, venv: bool) -> Option<Source> {
+    if debug && venv && !want_packaged {
+        Some(Source::Venv)
+    } else if packaged {
+        Some(Source::Packaged)
+    } else if debug && venv {
+        Some(Source::Venv)
+    } else {
+        None
+    }
+}
+
 fn command() -> Result<Command, String> {
     let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
-    let packaged: Option<PathBuf> = exe_dir.map(|d| d.join("cue-sidecar").join("cue-sidecar.exe"));
-    if let Some(p) = packaged.filter(|p| p.is_file()) {
-        let mut c = Command::new(&p);
-        c.current_dir(p.parent().unwrap());
-        return Ok(c);
-    }
-    #[cfg(debug_assertions)]
-    {
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("ml-sidecar");
-        let py = dir.join(".venv").join("Scripts").join("python.exe");
-        if py.is_file() {
+    let packaged: Option<PathBuf> = exe_dir.map(|d| d.join("cue-sidecar").join("cue-sidecar.exe")).filter(|p| p.is_file());
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("ml-sidecar");
+    let py = dir.join(".venv").join("Scripts").join("python.exe");
+    let debug = cfg!(debug_assertions);
+    let want_packaged = debug && std::env::var("CUE_SIDECAR_PACKAGED").as_deref() == Ok("1");
+    match pick(debug, want_packaged, packaged.is_some(), debug && py.is_file()) {
+        Some(Source::Packaged) => {
+            let p = packaged.expect("picked only when present");
+            let mut c = Command::new(&p);
+            c.current_dir(p.parent().unwrap());
+            Ok(c)
+        }
+        Some(Source::Venv) => {
             let mut c = Command::new(py);
             c.args(["-m", "cue_sidecar"]).current_dir(dir);
-            return Ok(c);
+            Ok(c)
         }
+        None => Err("sidecar not found (build it, see README)".into()),
     }
-    Err("sidecar not found (build it, see README)".into())
 }
 
 struct Running {
@@ -285,6 +306,21 @@ mod tests {
     fn backoff_grows_then_caps() {
         let s: Vec<u64> = (0..8).map(|a| backoff(a).as_secs()).collect();
         assert_eq!(s, [1, 2, 4, 8, 16, 30, 30, 30]);
+    }
+
+    #[test]
+    fn debug_prefers_the_venv_over_a_stale_bundle_unless_asked() {
+        assert_eq!(pick(true, false, true, true), Some(Source::Venv));
+        assert_eq!(pick(true, true, true, true), Some(Source::Packaged));
+        assert_eq!(pick(true, true, false, true), Some(Source::Venv)); // asked for a bundle that is not there
+        assert_eq!(pick(true, false, true, false), Some(Source::Packaged));
+        assert_eq!(pick(true, false, false, false), None);
+    }
+
+    #[test]
+    fn release_only_runs_the_bundle() {
+        assert_eq!(pick(false, false, true, false), Some(Source::Packaged));
+        assert_eq!(pick(false, false, false, false), None);
     }
 
     #[test]

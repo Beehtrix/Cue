@@ -196,6 +196,59 @@ def test_a_stop_during_start_leaves_no_capture_open():
     assert pl._thread is None and eng.closed
 
 
+class SpySource:
+    """A device-like source that has delivered one chunk and then runs until stopped."""
+
+    name = "spy"
+
+    def __init__(self):
+        self.done, self.stopped = threading.Event(), False
+
+    def start(self, put):
+        put(np.zeros(3200, dtype=np.float32))
+
+    def stop(self):
+        self.stopped = True
+
+
+class ExplodingStream:
+    closed = False
+
+    def add_audio(self, samples):
+        raise RuntimeError("boom")
+
+    def close(self):
+        ExplodingStream.closed = True
+
+
+class ExplodingEngine:
+    def open_stream(self, on_line):
+        return ExplodingStream()
+
+    def close(self):
+        pass
+
+
+def test_engine_error_stops_capture_closes_streams_and_reports_it():
+    events, failed = [], threading.Event()
+
+    def emit(kind, payload):
+        events.append((kind, payload))
+        if kind == "audio_status" and payload["state"] in ("error", "stopped"):
+            failed.set()
+
+    src = SpySource()
+    pl = Pipeline(ExplodingEngine(), {"me": src}, emit)
+    pl.start()
+    assert failed.wait(10)
+    pl._thread.join(5)
+    pl.stop()
+    statuses = [p for k, p in events if k == "audio_status"]
+    assert statuses[-1] == {"state": "error", "message": "Speech engine failed: boom"}
+    assert all(p["state"] != "stopped" for p in statuses), "an error is not followed by a clean stop"
+    assert src.stopped and ExplodingStream.closed
+
+
 # --- over the WebSocket ---------------------------------------------------------------------------------------------
 
 

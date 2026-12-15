@@ -528,3 +528,13 @@ pub fn toggle_visible(app: &AppHandle) {
         let _ = windows::show_hud(app);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// The uninstaller (windows/hooks.nsh) deletes the key by name: it must be the name this app stores it under.
+    #[test]
+    fn the_uninstaller_removes_the_key_target_the_app_uses() {
+        let hook = include_str!("../windows/hooks.nsh");
+        assert!(hook.contains(&format!("/delete:{}", super::KEY_TARGET)));
+    }
+}

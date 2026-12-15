@@ -107,6 +107,16 @@ impl Keymap {
         self.failures.lock().unwrap().retain(|(x, _)| *x != a);
     }
 
+    /// Ask again for chords another app (or an IME) held when we first tried. Returns true when at least one is ours now,
+    /// so the caller can clear the warning. Only actions currently in the failure list are touched.
+    pub fn retry_failed(&self, app: &AppHandle) -> bool {
+        let failed: Vec<Action> = self.failures.lock().unwrap().iter().map(|(a, _)| *a).collect();
+        for a in &failed {
+            self.register(app, *a);
+        }
+        failed.len() != self.failures.lock().unwrap().len()
+    }
+
     pub fn register_always(&self, app: &AppHandle) {
         for a in ALWAYS_ON {
             self.register(app, a);

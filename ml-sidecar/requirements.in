@@ -1,0 +1,12 @@
+# What the sidecar needs at run time, including the packaged grounding stack (eval/ is bundled with it).
+# The pinned versions are in requirements.txt; regenerate with the command at the top of that file.
+websockets>=15
+pydantic>=2.8
+numpy
+moonshine-voice
+pyaudiowpatch
+httpx
+onnxruntime>=1.20
+tokenizers
+pillow
+rapidocr-onnxruntime

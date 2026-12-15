@@ -1,0 +1,7 @@
+# The throwaway environment that exports icon_detect_v3 to ONNX (torch is needed only for this step).
+# CPU-only torch comes from the PyTorch index; everything else from PyPI. Pinned in export-requirements.txt.
+torch
+onnx
+onnxruntime
+huggingface_hub
+numpy

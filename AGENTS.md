@@ -11,6 +11,8 @@ Read [CLAUDE.md](CLAUDE.md) first for the architecture, rules and the debug-only
 | Python in `ml-sidecar` | `ml-sidecar\.venv\Scripts\python.exe -m pytest ml-sidecar` |
 | `eval/` | `ml-sidecar\.venv\Scripts\python.exe -m pytest eval` |
 
+CI (`.github/workflows/ci.yml`) runs the Rust, TypeScript, sidecar/eval Python and protocol-drift checks above on every pull request. Live checks are not run there.
+
 ## Live checks
 Unit tests do not cover windows, hooks, audio or the sidecar. When you touch those, run the matching script in `verify\` with `powershell -STA -NoProfile -ExecutionPolicy Bypass -File verify\<script>`:
 

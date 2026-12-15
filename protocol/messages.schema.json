@@ -72,11 +72,11 @@
     },
     "Event": {
       "title": "Event",
-      "description": "Pushed by the sidecar, not tied to a request. transcript payload: {channel: me|remote, line_id: int, text, final: bool, t_ms: int}. audio_status payload: {state: loading|listening|stopped|error, mic?: string, loopback?: string, message?: string}. answer payload: {request_id: string, bullets: string[], code?: {lang, text}, done: bool, error?: string}; sent while the model streams, the last one has done=true.",
+      "description": "Pushed by the sidecar, not tied to a request. transcript payload: {channel: me|remote, line_id: int, text, final: bool, t_ms: int}. audio_status payload: {state: loading|listening|stopped|error, mic?: string, loopback?: string, message?: string}. answer payload: {request_id: string, bullets: string[], code?: {lang, text}, done: bool, error?: string}; sent while the model streams, the last one has done=true. voice_status payload: {state: error, message: string}; sent while a voice question is still being held when it can no longer be answered (the speech engine failed), so the app need not wait for the keys to be released.",
       "type": "object",
       "properties": {
         "type": { "const": "event" },
-        "kind": { "enum": ["transcript", "audio_status", "answer"] },
+        "kind": { "enum": ["transcript", "audio_status", "answer", "voice_status"] },
         "payload": { "type": "object" }
       },
       "required": ["type", "kind", "payload"],

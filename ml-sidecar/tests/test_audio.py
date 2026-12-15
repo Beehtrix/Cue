@@ -470,6 +470,39 @@ async def test_voice_second_start_replaces_the_first_and_close_frees_the_engine(
     assert eng.closed and eng.opened == 2
 
 
+async def test_voice_engine_failure_closes_the_mic_and_tells_the_app_at_once(url, tmp_path, monkeypatch):
+    from cue_sidecar.audio import voice as voice_mod
+
+    wav = tmp_path / "long.wav"
+    write_wav(wav, np.zeros(16000 * 20, dtype=np.float32))
+    stops = []
+
+    class SpyWav(WavSource):
+        def stop(self):
+            stops.append(1)
+            super().stop()
+
+    def broken():
+        raise RuntimeError("model download failed")
+
+    monkeypatch.setattr(voice_mod, "WavSource", SpyWav)
+    monkeypatch.setattr(handlers, "ENGINE_FACTORY", broken)
+    ws = await authed(url)
+    await ask_voice(ws, "voice_start", "a", {"file": str(wav), "realtime": True})
+    # the keys are still held (no voice_stop yet): the failure must arrive on its own
+    async with asyncio.timeout(10):
+        while True:
+            m = json.loads(await ws.recv())
+            if m.get("kind") == "voice_status":
+                break
+    assert m["payload"] == {"state": "error", "message": "Speech engine failed: model download failed"}
+    assert stops, "the microphone was closed when the engine failed, not at the key release"
+    # releasing the keys still answers with the same error, and the mic is not closed a second way
+    r = await ask_voice(ws, "voice_stop", "b")
+    assert r["type"] == "error" and "model download failed" in r["message"]
+    await ws.close()
+
+
 async def test_voice_stop_reports_an_error_when_the_model_is_still_loading(url, tmp_path, monkeypatch):
     from cue_sidecar.audio import voice as voice_mod
 

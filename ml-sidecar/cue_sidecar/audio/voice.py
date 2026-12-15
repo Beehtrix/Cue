@@ -3,6 +3,7 @@ first instant (the speech model may still be loading on the first use) and turne
 import asyncio
 import queue
 import threading
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -15,8 +16,8 @@ FINISH_TIMEOUT_S = 30  # how long `voice_stop` waits for the engine (first use i
 
 
 class Voice:
-    def __init__(self, get_engine, source):
-        self._get_engine, self._source = get_engine, source
+    def __init__(self, get_engine, source, on_error: Callable[[str], None] = lambda message: None):
+        self._get_engine, self._source, self._on_error = get_engine, source, on_error
         self._q: queue.Queue[np.ndarray] = queue.Queue()
         self._lines: dict[int, str] = {}  # line id -> newest text; dict order = order of first appearance
         self._ended = threading.Event()
@@ -51,6 +52,10 @@ class Voice:
                 self._ended.wait(FEED_TICK_S)
         except Exception as e:
             self._error = str(e) if isinstance(e, AudioError) else f"Speech engine failed: {e}"
+            # Nothing can be answered now: close the microphone at once and tell the app, instead of listening on until
+            # the keys are let go. `finish` still raises the same error then.
+            self._source.stop()
+            self._on_error(self._error)
         finally:
             if stream is not None:
                 try:
@@ -105,7 +110,8 @@ async def voice_start(session, payload: dict[str, Any]) -> dict[str, Any]:
         source = WavSource(str(payload["file"]), realtime=bool(payload.get("realtime", True)))
     else:
         source = DeviceSource("mic")
-    v = Voice(_engine_getter(session), source)
+    v = Voice(_engine_getter(session), source,
+              on_error=lambda message: session.emit("voice_status", {"state": "error", "message": message}))
     try:
         await loop.run_in_executor(None, v.start)
     except AudioError as e:

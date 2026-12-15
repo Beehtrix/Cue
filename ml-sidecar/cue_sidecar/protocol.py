@@ -65,6 +65,7 @@ class Kind(Enum):
     transcript = 'transcript'
     audio_status = 'audio_status'
     answer = 'answer'
+    voice_status = 'voice_status'
 
 
 class Event(BaseModel):

@@ -55,9 +55,36 @@ export function perimeterPoint(b: Box, r: number, t: number): { x: number; y: nu
   return onArc(b.x + r, b.y + r, Math.PI, arc);
 }
 
-/** Where the instruction bubble goes: below the target when there is room, else above, kept inside the screen. */
+/** Distance kept between the bubble and the screen edge. */
+const SCREEN_MARGIN = 8;
+
+/** Area where two boxes overlap (0 when they only touch or are apart). */
+function overlapArea(a: Box, b: Box): number {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
+/**
+ * Where the instruction bubble goes. Tries below, above, right, then left of the target, each kept inside the screen, and
+ * takes the first that does not cover the target. If every side would, it takes the one that covers the least (the first on
+ * a tie). Coordinates are the canvas's own CSS pixels, so a monitor's position on the desktop does not matter here.
+ */
 export function bubbleSpot(target: Box, bubbleW: number, bubbleH: number, screenW: number, screenH: number, gap = 14): { x: number; y: number } {
-  const below = target.y + target.h + gap;
-  const y = below + bubbleH <= screenH ? below : Math.max(0, target.y - gap - bubbleH);
-  return { x: clamp(target.x, 8, Math.max(8, screenW - bubbleW - 8)), y };
+  const inX = (x: number) => clamp(x, SCREEN_MARGIN, Math.max(SCREEN_MARGIN, screenW - bubbleW - SCREEN_MARGIN));
+  const inY = (y: number) => clamp(y, SCREEN_MARGIN, Math.max(SCREEN_MARGIN, screenH - bubbleH - SCREEN_MARGIN));
+  const sides = [
+    { x: target.x, y: target.y + target.h + gap }, // below
+    { x: target.x, y: target.y - gap - bubbleH }, // above
+    { x: target.x + target.w + gap, y: target.y }, // right
+    { x: target.x - gap - bubbleW, y: target.y }, // left
+  ].map((s) => ({ x: inX(s.x), y: inY(s.y) }));
+  let best = sides[0];
+  let least = Infinity;
+  for (const s of sides) {
+    const covered = overlapArea({ ...s, w: bubbleW, h: bubbleH }, target);
+    if (covered === 0) return s;
+    if (covered < least) [best, least] = [s, covered];
+  }
+  return best;
 }

@@ -11,7 +11,7 @@ from websockets.asyncio.client import connect
 
 from cue_sidecar import server
 from cue_sidecar.audio import handlers
-from cue_sidecar.audio.capture import AudioError, WavSource
+from cue_sidecar.audio.capture import AudioError, WavSource, pick_loopback
 from cue_sidecar.audio.gate import EchoGate
 from cue_sidecar.audio.pipeline import Pipeline
 from cue_sidecar.audio.resample import to_16k_mono
@@ -609,3 +609,32 @@ def test_ordinary_mic_lines_are_untouched():
     pl._on_line("me", 1, "my own words", False)
     pl._on_line("me", 1, "my own words here", True)
     assert shown(ev) == [("me", 1, "my own words", False), ("me", 1, "my own words here", True)]
+
+
+# --- loopback device choice -------------------------------------------------------------------------------------------
+
+
+def loopbacks(*names):
+    return [{"name": n, "index": i} for i, n in enumerate(names)]
+
+
+def test_the_exact_loopback_twin_wins_over_a_longer_name_that_contains_it():
+    devs = loopbacks("Speakers (USB Audio) [Loopback]", "Speakers [Loopback]")
+    assert pick_loopback("Speakers", devs)["index"] == 1
+
+
+def test_a_single_partial_match_is_used():
+    devs = loopbacks("Headphones (Foo) [Loopback]", "Speakers (Realtek(R) Audio) [Loopback]")
+    assert pick_loopback("Speakers (Realtek", devs)["index"] == 1
+
+
+def test_several_partial_matches_are_an_error_that_names_them():
+    devs = loopbacks("Speakers (A) [Loopback]", "Speakers (B) [Loopback]")
+    with pytest.raises(AudioError) as e:
+        pick_loopback("Speakers", devs)
+    assert "Speakers (A) [Loopback]" in str(e.value) and "Speakers (B) [Loopback]" in str(e.value)
+
+
+def test_no_match_is_the_existing_error():
+    with pytest.raises(AudioError, match="No loopback device"):
+        pick_loopback("Speakers", loopbacks("Headphones [Loopback]"))

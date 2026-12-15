@@ -1,7 +1,7 @@
 """Export Microsoft OmniParser `icon_detect_v3` (MIT, TorchScript YOLOv9-E) to ONNX for CPU inference.
 
 Single source for notebooks/export_icon_detect_v3.ipynb (Colab) and for running locally:
-    pip install torch onnx onnxruntime huggingface_hub numpy pillow
+    uv pip install -r notebooks/export-requirements.txt  (the index flags are in its header; eval.fetch_models does this for you)
     python notebooks/export_icon_detect_v3.py --out models/icon-detect-v3
 
 Writes <out>/icon_detect_v3.onnx (dynamic H/W, multiples of 32) and prints a parity check against the TorchScript
@@ -12,18 +12,35 @@ are (cls_logits, box_ltrb) for strides 8, 16, 32 in that order (decoded and NMS'
 from __future__ import annotations
 
 import argparse
+import hashlib
 import time
 from pathlib import Path
 
 import numpy as np
 
 REPO = "microsoft/OmniParser-v2.0"
+# Pinned: the weights are redistributed under this revision's licence. A file that does not match is an error.
+REVISION = "f55d0750e5b94db2125ef0b45b0fa4a85ddc59b4"
+SHA256 = {
+    "icon_detect_v3/model.pt": "11c6cbb77f22569fab22d86c76407a83ec81ab89dbfe28279854822d6e3fb00c",
+    "icon_detect_v3/LICENSE": "646f8936b8ddcd14e13e578ff6857e368780b0d1a4f6066bee89211923a373e2",
+}
 OUTPUT_NAMES = ["cls8", "ltrb8", "cls16", "ltrb16", "cls32", "ltrb32"]
 
 
 def sample(size: int) -> np.ndarray:
     rng = np.random.default_rng(0)
     return rng.random((1, 3, size, size), dtype=np.float32)
+
+
+def fetch(name: str) -> str:
+    from huggingface_hub import hf_hub_download
+
+    path = hf_hub_download(REPO, name, revision=REVISION)
+    got = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    if got != SHA256[name]:
+        raise SystemExit(f"{name}: SHA-256 {got} does not match the pinned {SHA256[name]}; not using it")
+    return path
 
 
 def main() -> int:
@@ -34,12 +51,11 @@ def main() -> int:
 
     import onnxruntime as ort
     import torch
-    from huggingface_hub import hf_hub_download
 
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    weights = hf_hub_download(REPO, "icon_detect_v3/model.pt")
-    lic = hf_hub_download(REPO, "icon_detect_v3/LICENSE")
+    weights = fetch("icon_detect_v3/model.pt")
+    lic = fetch("icon_detect_v3/LICENSE")
     print("licence:", Path(lic).read_text(encoding="utf-8").splitlines()[0])
     (out / "LICENSE").write_text(Path(lic).read_text(encoding="utf-8"), encoding="utf-8")
 

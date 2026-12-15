@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  typecheck:
+    name: TypeScript typecheck
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+
+  rust:
+    name: Rust unit tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # tauri-build needs the front-end output and the bundled resource folders to exist
+      - run: pnpm exec vite build
+      - run: New-Item -ItemType Directory -Force ml-sidecar/dist/cue-sidecar | Out-Null
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: cargo test --lib
+        working-directory: src-tauri
+
+  sidecar:
+    name: Python tests (sidecar and eval)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ml-sidecar/requirements-dev.txt
+      - run: |
+          python -m venv ml-sidecar/.venv
+          ml-sidecar/.venv/Scripts/python.exe -m pip install -r ml-sidecar/requirements-dev.txt
+      - run: ml-sidecar/.venv/Scripts/python.exe -m pytest ml-sidecar
+      # the eval tests import cue_sidecar, which pytest only finds from ml-sidecar's own config
+      - run: ml-sidecar/.venv/Scripts/python.exe -m pytest eval
+        env:
+          PYTHONPATH: ml-sidecar
+
+  protocol:
+    name: Protocol types are up to date
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pnpm install --frozen-lockfile
+      # the generator version decides the generated text, so use the pinned one
+      - run: |
+          python -m venv ml-sidecar/.venv
+          ml-sidecar/.venv/Scripts/python.exe -m pip install -r ml-sidecar/requirements-dev.txt
+      - run: ./protocol/gen.ps1 -Check

@@ -113,6 +113,7 @@ function Dropdown({ label, listLabel, current, choices, onPick, disabled = false
 /** Row that copies `ollama pull <name>` (from Rust: the HUD never takes focus for the clipboard). */
 function PullRow({ name, hint }: { name: string; hint: string }) {
   const [done, setDone] = useState(false);
+  const [failed, setFailed] = useState(false);
   return (
     <div className="flex items-center gap-2 text-[12px] text-white/70">
       <span className="flex-1">
@@ -122,10 +123,21 @@ function PullRow({ name, hint }: { name: string; hint: string }) {
         type="button"
         aria-label={`Copy command to download ${name}`}
         onMouseDown={(e) => e.preventDefault()}
-        onClick={() => void invoke("ollama_copy_pull", { name }).then(() => setDone(true)).catch(() => {})}
+        onClick={() =>
+          void invoke("ollama_copy_pull", { name }).then(
+            () => {
+              setDone(true);
+              setFailed(false);
+            },
+            () => {
+              setDone(false);
+              setFailed(true);
+            },
+          )
+        }
         className={`${ring} rounded-lg bg-white/10 px-2 py-1 text-[11px] hover:bg-white/20`}
       >
-        {done ? "Copied" : "Copy command"}
+        {failed ? "Couldn't copy" : done ? "Copied" : "Copy command"}
       </button>
     </div>
   );
@@ -252,9 +264,12 @@ export function SettingsPanel({ companion, voiceAsk, look }: { companion: boolea
       setBaseUrl(r.provider === "custom" ? r.baseUrl : "");
     }
   };
-  useEffect(() => {
-    void load(true);
-  }, []);
+  const [loadErr, setLoadErr] = useState(""); // why the first load failed; the panel offers a retry instead of waiting forever
+  const firstLoad = () => {
+    setLoadErr("");
+    load(true).catch((e) => setLoadErr(String(e)));
+  };
+  useEffect(firstLoad, []);
   // The installed models are read again whenever the service in use changes (Rust reads what was saved).
   useEffect(() => {
     if (v) refreshOl();
@@ -267,7 +282,27 @@ export function SettingsPanel({ companion, voiceAsk, look }: { companion: boolea
     if (v?.needsKey) keyBox.current?.focus();
   }, [v?.needsKey]);
 
-  if (!v) return <div className="cue-in rounded-2xl border border-white/10 bg-[rgba(14,14,20,0.93)] p-4 text-[13px] text-white/50">Loading…</div>;
+  if (!v) {
+    return (
+      <div className="cue-in flex flex-col gap-2 rounded-2xl border border-white/10 bg-[rgba(14,14,20,0.93)] p-4 text-[13px] text-white/50">
+        {loadErr ? (
+          <>
+            <p className="m-0 text-[12px] text-amber-300">Couldn't load settings: {loadErr}</p>
+            <div className="flex gap-2">
+              <button type="button" className={button} onMouseDown={(e) => e.preventDefault()} onClick={firstLoad}>
+                Retry
+              </button>
+              <button type="button" className={button} onMouseDown={(e) => e.preventDefault()} onClick={() => act("settings")}>
+                Close
+              </button>
+            </div>
+          </>
+        ) : (
+          "Loading…"
+        )}
+      </div>
+    );
+  }
 
   const preset = v.presets.find((p) => p.id === provider);
   const needsKey = preset?.needsKey ?? true;
@@ -291,7 +326,14 @@ export function SettingsPanel({ companion, voiceAsk, look }: { companion: boolea
     setProvider(id);
     setModel(p?.defaultModel ?? "");
     setMsg(null);
-    if (id !== "custom") void invoke("llm_save", { provider: id, model: "", baseUrl: "" }).then(() => load()).catch(() => {});
+    if (id !== "custom")
+      void invoke("llm_save", { provider: id, model: "", baseUrl: "" })
+        .then(() => load())
+        .catch((e) => {
+          // Rust kept the old provider: say so and show what it really holds, not the choice that did not take
+          setMsg({ ok: false, text: String(e) });
+          load(true).catch(() => {});
+        });
   };
 
   const run = async (fn: () => Promise<void>) => {
@@ -299,6 +341,8 @@ export function SettingsPanel({ companion, voiceAsk, look }: { companion: boolea
     setMsg(null);
     try {
       await fn();
+    } catch (e) {
+      setMsg({ ok: false, text: String(e) });
     } finally {
       setBusy(false);
     }

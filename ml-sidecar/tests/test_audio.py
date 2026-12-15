@@ -638,3 +638,45 @@ def test_several_partial_matches_are_an_error_that_names_them():
 def test_no_match_is_the_existing_error():
     with pytest.raises(AudioError, match="No loopback device"):
         pick_loopback("Speakers", loopbacks("Headphones [Loopback]"))
+
+
+# --- stop does not close the engine under a worker that is still inside it ----------------------------------------------
+
+
+def test_stop_leaves_a_busy_worker_to_close_the_engine(tmp_path, monkeypatch, caplog):
+    from cue_sidecar.audio import pipeline as pl_mod
+
+    monkeypatch.setattr(pl_mod, "JOIN_S", 0.2)
+    inside, release = threading.Event(), threading.Event()
+
+    class BlockingStream:
+        def add_audio(self, samples):
+            inside.set()
+            release.wait(10)
+
+        def close(self):
+            pass
+
+    class BlockingEngine(FakeEngine):
+        def open_stream(self, on_line):
+            return BlockingStream()
+
+    eng = BlockingEngine([])
+    p = tmp_path / "me.wav"
+    write_wav(p, np.zeros(16000, dtype=np.float32))
+    pl = Pipeline(eng, {"me": WavSource(str(p), realtime=False)}, lambda *_: None)
+    pl.start()
+    assert inside.wait(5)
+    with caplog.at_level("WARNING"):
+        pl.stop()  # the worker is stuck in add_audio past the join timeout
+    assert not eng.closed, "the engine must not be closed under the worker"
+    assert "did not stop" in caplog.text
+    release.set()
+    pl._thread.join(5)
+    assert eng.closed, "the worker closes it when it ends"
+
+
+def test_stop_closes_the_engine_itself_when_the_worker_ended(tmp_path):
+    eng = FakeEngine([[(1, "hello", True)]])
+    run_pipeline(tmp_path, eng, ["remote"])
+    assert eng.closed
